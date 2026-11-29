@@ -3777,10 +3777,18 @@ function resolveHistGroup(t){
   if(t.lat){ const N=[], S=[]; for(const k of t.lat.keys){ const X=cuGet(k); if(!X){ miss.push(k); continue; } X.D.forEach((_,j)=>{ const g=X.D.geo[j]; if(g) (g[0]>=t.lat.v? N : S).push([k,j]); }); }
     return {id:'h:'+t.id, label:'📜 '+t.label, note:t.note||'', units:[{name:t.lat.n, atoms:N},{name:t.lat.s, atoms:S}].filter(u=>u.atoms.length), rest:[], miss}; }
   // 따로 적은 코드를 먼저 — 'DE2*' 같은 앞글자 묶음은 남은 코드만 가져간다
-  const claimed=new Set(); for(const [,codes] of t.u) for(const c of codes) if(c[0]!=='*' && !c.endsWith('*')) claimed.add(c);
+  const claimed=new Set(); for(const [,codes] of t.u) for(const c of codes) if(c[0]!=='*' && !c.endsWith('*') && !c.startsWith('rg:')) claimed.add(c[0]==='-'? c.slice(1) : c);
   const keys=[...I.keys()];
+  // 'nm:w2:KOR:경주시' — 구역 이름으로 한 곳(시군구처럼 ISO 코드가 없는 단계). 'rg:w:ITA:Lombardia' — 상위 지역 하나 통째(따로 적은 곳은 뺀다)
+  const nmAtom=c=>{ const q=c.lastIndexOf(':'), kk=c.slice(3,q), nm=c.slice(q+1), X=cuGet(kk); if(!X) return null; const j=X.D.findIndex(r=>r[0]===nm); return j>=0? [kk,j] : null; };
+  const taken=new Set(); for(const [,codes] of t.u) for(const c of codes){ if(c[0]==='-'){ const h=I.get(c.slice(1)); if(h) taken.add(h[0]+'@'+h[1]); continue; } if(c.startsWith('nm:')){ const h=nmAtom(c); if(h) taken.add(h[0]+'@'+h[1]); } else if(claimed.has(c)){ const h=I.get(c); if(h) taken.add(h[0]+'@'+h[1]); } }
   const units=t.u.map(([name,codes])=>{ const atoms=[];
     for(const c of codes){
+      if(c[0]==='-') continue;   // '-FR-57' — 이 묶음에서 뺀다(다른 나라에 넘어간 땅)
+      if(c.startsWith('nm:')){ const h=nmAtom(c); if(h) atoms.push(h); else miss.push(c); continue; }
+      if(c.startsWith('rg:')){ const q=c.lastIndexOf(':'), kk=c.slice(3,q), rg=c.slice(q+1), T=_cuTable(kk); let n=0;
+        if(T && T.rg && T.rg.n) T.r.forEach((_,j)=>{ if(T.rg.x[j]>=0 && T.rg.n[T.rg.x[j]]===rg && !taken.has(kk+'@'+j)){ atoms.push([kk,j]); n++; } });
+        if(!n) miss.push(c); continue; }
       if(c[0]==='*'){ const k=c.slice(1), kk=k.includes(':')? k : 'w:'+k, T=_cuTable(kk); if(!T){ miss.push(c); continue; } T.r.forEach((_,j)=>atoms.push([kk,j])); continue; }
       if(c.includes('@')){ const q=c.lastIndexOf('@'), k=c.slice(0,q), kk=k.includes(':')? k : 'w:'+k, j=+c.slice(q+1), T=_cuTable(kk); if(T && T.r[j]) atoms.push([kk,j]); else miss.push(c); continue; }   // 'GBR@12' — 코드가 겹치는 구역
       if(c.endsWith('*')){ const p=c.slice(0,-1), hit=keys.filter(x=>x.startsWith(p) && !claimed.has(x)); if(!hit.length) miss.push(c); hit.forEach(x=>atoms.push(I.get(x))); continue; }
@@ -4597,7 +4605,7 @@ const ALT_ERAS={
     con:{fundLaw:'private', method:'PR', threshold:0, term:5, senate:'APPOINTED', senSeats:60, senPower:0.6},
     era:{economy:20, growth:0.3, unemp:6, infl:2, gini:0.6, polz:45, stability:48, corruption:45, urban:8, media:6, dem:10, mil:70, regionalism:0.6, tax:0.06, welfare:0.02, debt:0.03, trust:0.45, tribalism:0.7, polInterest:0.3},
     estate:{mode:'serf', names:['사제','귀족','상인','자유민','노예'], modeLabel:'노예제', share:0.12},
-    fac:[['왕실파',30,0.2,0.6,-0.3,0.5,'#6B2D8F','ruler'],['귀족 회의파',18,0.6,0.8,-0.5,0.4,'#8E1B1B'],['전사단',14,0,0.6,0.4,0.9,'#5B6B2F'],['사제단',10,0,0.9,0.1,0.3,'#7F6A93','rel'],
+    fac:[['왕실파',30,0.2,0.6,-0.3,0.5,'#6B2D8F','ruler'],['귀족 회의파',18,0.6,0.8,-0.5,0.4,'#8E1B1B'],['전사단',14,0,0.6,0.4,0.9,'#5B6B2F'],['@REL',10,0,0.9,0.1,0.3,'#7F6A93','rel'],
          ['자유민 회의',14,-0.6,0.2,0.6,0.3,'#D4A017'],['상인파',8,0.7,-0.1,-0.3,-0.3,'#1F6FB2'],['@R 화친파',6,0.4,0.1,-0.3,-0.7,'#2E8B7A','nb'],['@P 토호',6,0.1,0.6,0.3,0.6,'#7B4A2A','reg']],
     ev:['{F}, {E}의 부족들을 하나로 묶다','{R}의 군대를 {P}에서 물리치다','{P}에 첫 성채 도시가 서다','{F2}의 아들들이 자리를 두고 싸우다','대가뭄. {P}의 자유민들이 귀족의 빚 노예가 되다','{R}과 조약을 맺고 인질을 주고받다','{P}의 금광이 열리다']},
   medieval:{label:'중세', y:[700,1450], popK:0.07, traits:{urban:0.08, wealth:0.6, ind:'farm'}, media:8, fair:0.3, partyAge:50,
@@ -4696,7 +4704,7 @@ function _ahPick(R, arr){ return arr[(R()*arr.length)|0]; }
 function _ahW(R, list){ const t=list.reduce((a,x)=>a+x[1],0); let r=R()*t; for(const x of list){ r-=x[1]; if(r<=0) return x; } return list[list.length-1]; }
 function _ahJosa(w, a, b){ const c=String(w).charCodeAt(String(w).length-1); return (c>=0xAC00 && c<=0xD7A3 && (c-0xAC00)%28)? a : b; }
 // 이 민족에게 열린 시대 — 갈림길 뒤 25년부터
-function altHistEras(P){ return Object.keys(ALT_ERAS).filter(k=>{ const E=ALT_ERAS[k]; return k==='today' || P.hook[0]+25<=E.y[1]; }); }
+function altHistEras(P){ return Object.keys(ALT_ERAS).filter(k=>{ const E=ALT_ERAS[k]; if(P.eras && !P.eras.includes(k)) return false; return k==='today' || P.hook[0]+25<=E.y[1]; }); }
 // 한 나라 짓기 — HIST_SCEN 항목과 같은 모양(+ 묶음표·프리셋)을 돌려준다
 function altHistMake(pidOrP, era, seed){
   const P= typeof pidOrP==='object'? pidOrP : ALT_PEOPLES.find(p=>p.id===pidOrP), E=ALT_ERAS[era]; if(!P || !E) return null;
@@ -4704,9 +4712,18 @@ function altHistMake(pidOrP, era, seed){
   const y0=Math.max(E.y[0], P.hook[0]+25), year= era==='today'? 2026 : Math.round(y0+(E.y[1]-y0)*R());
   const A=_ahAtoms(P.land); if(A.length<2) return null;
   const U=_ahUnits(A, R, P.big? 28 : 22); if(U.length<2) return null;
+  const reg= typeof _ahRegionOf==='function'? _ahRegionOf(A, P) : null;
+  // 종교는 그 해에 있던 것만 — 363년에 이슬람, 200년에 국교 그리스도교는 없다
+  const relE= (P.rel==='islam' && year<640) || ((P.rel==='christian'||P.rel==='orthodox') && year<380) || (P.rel==='sikh' && year<1500) || (P.rel==='atheist' && year<1917)? 'pagan' : P.rel;
   // 국호 — 형태(왕국·부족 연맹·공화국 …)와 꾸밈말
   let F=_ahW(R, E.forms.map(f=>[f, era!=='today' && P.merchant && f[0]==='PARL'? f[1]*5 : f[1]]))[0];
   let [form, , noun, regime]=F;
+  // 오늘의 지역 기울기 — 중동·초원·옛 소련 땅은 2026년에도 자유민주주의가 드물고, 대통령이 세다. 걸프식 토후국도 있다
+  if(era==='today' && !P.socialist && reg){ const t=(typeof ALT_NOW_REGIME!=='undefined' && ALT_NOW_REGIME[reg])||0, r=R();
+    if(r<t*0.4) regime='AUTH'; else if(r<t) regime='FLAWED';
+    if(regime!=='LIBDEM' && form==='PARL' && R()<0.6){ form='PRES'; noun='공화국'; }
+    if((reg==='mideast'||reg==='africaN'||reg==='persia') && relE==='islam' && R()<0.16){ form='ABSMON'; regime='AUTH'; noun= R()<0.5? '토후국' : '왕국'; } }
+  if(P.socialist){ form='PARL'; regime='ONE'; noun='연방'; }
   const monarchy=['ABSMON','MONARCH','CONSTMON'].includes(form), pre20=era!=='modern' && era!=='today';
   if(P.empire && (form==='ABSMON' || form==='CONSTMON') && era!=='today') noun='제국';
   if(P.steppe && monarchy && pre20) noun= form==='MONARCH'? '칸국(쿠릴타이)' : '칸국';
@@ -4720,7 +4737,7 @@ function altHistMake(pidOrP, era, seed){
   else if(era==='medieval' && P.rel==='christian' && form==='ABSMON' && r0<0.5) { pre='신성 '; noun='제국'; }
   if(P.big && form==='ABSMON' && era!=='today' && !P.steppe) noun='제국';
   if(era==='today' && U.length>=12 && R()<0.5) noun= form==='CONSTMON'? '연합 왕국' : '연방 공화국';
-  const state= form==='MONARCH' && era==='ancient'? `자유 ${P.e}인 ${noun}` : pre==='대'? `대${base} ${noun}` : `${pre}${base} ${noun}`;
+  const state= P.socialist && P.stateName? P.stateName : form==='MONARCH' && era==='ancient'? `자유 ${P.e}인 ${noun}` : pre==='대'? `대${base} ${noun}` : `${pre}${base} ${noun}`;
   // 이웃 — 지금 국토 둘레의 나라를 그 시대 이름으로
   let NB=[]; try{ NB=worldNeighbors(A.map(a=>({key:a.k, i:a.j})), 40).slice(0,10); }catch(e){ NB=[]; }
   const TBL=ALT_NB[era]||{};
@@ -4736,26 +4753,33 @@ function altHistMake(pidOrP, era, seed){
   const Rn= rival? (rival.name.replace(/ 땅의 부족들$| 부족들$/,'').replace(/\s+(제국|왕국|칸국|술탄국|칼리프국|차르국)$/,'')||rival.name) : '이웃';
   // 정파
   const capU=U.slice().sort((a,b)=>b.pop-a.pop)[0], others=U.filter(u=>u!==capU), regU=others.length? _ahPick(R, others) : capU;
-  // 종교는 그 해에 있던 것만 — 363년에 이슬람, 200년에 국교 그리스도교는 없다
-  const relE= (P.rel==='islam' && year<640) || ((P.rel==='christian'||P.rel==='orthodox') && year<380)? 'pagan' : P.rel;
   const relN=(ALT_REL[relE]||ALT_REL.pagan);
   const ruler={MONARCH: era==='ancient'? '대족장파' : null, PARL: era==='ancient'? '집정관파' : '시정 귀족파'};
-  const fill=s=>s.replace('@RELP', ALT_RELP[relE]||ALT_RELP.pagan).replace('@REL', relN[0]).replace('@R', Rn).replace('@E', P.e).replace('@P', regU.name);
-  const facs=E.fac.filter(()=>true).map(f=>{ let nm=fill(f[0]); if(f[7]==='ruler' && era!=='today' && era!=='modern' && ruler[form]) nm=ruler[form];
+  const minU=others.filter(u=>u!==regU), mU= minU.length? _ahPick(R, minU) : regU;
+  const fill=(s,u)=>s.replace('@RELP', ALT_RELP[relE]||ALT_RELP.pagan).replace('@REL', relN[0]).replace('@R', Rn).replace('@E', P.e).replace('@P', (u||regU).name).replace('@C', capU.name);
+  // 정파 틀 — 오늘·근대는 지역 틀(서유럽의 기민·사민, 옛 소련의 '통합 ○○', 인도의 국민회의, 이란의 원리주의자 …), 그 이전은 시대 틀 + 지역 세력
+  const has=o=>typeof o!=='undefined';
+  const pool= P.socialist && has(ALT_FAC_SOV)? ALT_FAC_SOV : era==='today'? (has(ALT_FAC_NOW) && ALT_FAC_NOW[reg]) || E.fac
+    : era==='modern'? (has(ALT_FAC_MOD) && ALT_FAC_MOD[reg]) || E.fac : E.fac.concat((has(ALT_FAC_OLD) && ALT_FAC_OLD[reg]) || []);
+  const pool1=(era==='today' && P.facNow? P.facNow : pool).filter(f=>!f[8] || (f[8][0]==='y'? year>=+f[8].slice(1) : f[8][0]==='!'? relE!==f[8].slice(1) : relE===f[8]));
+  const picked= has(_ahPickFac)? _ahPickFac(R, pool1) : pool1;
+  const facs=picked.map(f=>{ let nm=fill(f[0], f[7]==='min'? mU : regU); if(f[7]==='ruler' && era!=='today' && era!=='modern' && ruler[form]) nm=ruler[form];
+    if(f[7]==='rel' && has(_ahFaithOK) && !_ahFaithOK(nm, relE)) nm=fill('@RELP');
     if(f[7]==='ruler' && P.steppe && monarchy && pre20) nm='칸 직속 오르두';
     return {f, nm, w:f[1]*(0.6+R()*0.8)}; });
+  { const seen=new Set(), keep=facs.filter(x=>{ const key=x.nm.replace(/\s/g,''); if(seen.has(key)) return false; seen.add(key); return true; }); facs.splice(0, facs.length, ...keep); }   // 같은 이름 둘(공산당·공산당)은 하나로
   const tw=facs.reduce((a,x)=>a+x.w,0);
   const seats= era==='today'? Math.max(101, Math.min(400, Math.round((60+U.length*9)/2)*2+1)) : Math.max(60, Math.min(300, U.length*8));
   const jit=v=>Math.max(-1, Math.min(1, v+(R()-0.5)*0.3));
   const seed2=facs.map(x=>{ const [, , e,g,p,n,col,role]=x.f, sh=x.w/tw;
     const o={seats:Math.round(sh*seats), since:Math.round(5+R()*60), org:+(0.35+R()*0.35).toFixed(2)};
-    if(role==='reg') o.turf=[regU.name]; if(role==='ruler') o.disc=0.6;
+    if(role==='reg') o.turf=[regU.name]; if(role==='min') o.turf=[mU.name]; if(role==='ruler') o.disc=0.6;
     return Sim._pp(x.nm, +sh.toFixed(3), col, jit(e), jit(g), jit(p), jit(n), o); });
   const gov=seed2[0].name;
   // 헌법
   const con=Object.assign({}, E.con, {lowerSeats:seats});
   if(era==='today'){ con.method=_ahPick(R,['PR','PR','FPTP','MMP']); if(U.length>=10 && R()<0.5){ con.senate='POPULAR'; con.senSeats=U.length*2; con.senPower=0.5; } }
-  const names= era==='today'? Object.assign({generic:0.65, intl:0.15}, {[({frk:'de',sl:'generic',ko:'kr',ja:'jp',es:'latin',celt:'anglo',ar:'generic',fa:'generic',gr:'generic',hu:'generic',ru:'generic',mn:'generic',zh:'generic',dac:'latin',in:'generic'})[P.cult]||'generic']:0.2})
+  const names= P.socialist? {soviet:0.75, generic:0.25} : era==='today'? Object.assign({generic:0.65, intl:0.15}, {[({frk:'de',sl:'generic',ko:'kr',ja:'jp',es:'latin',celt:'anglo',ar:'generic',fa:'generic',gr:'generic',hu:'generic',ru:'generic',mn:'generic',zh:'generic',dac:'latin',in:'generic'})[P.cult]||'generic']:0.2})
     : era==='modern'? {imp:1} : P.east? {court:1} : {ancient:1};
   const eraS=Object.assign({}, E.era); for(const k of ['economy','stability','corruption','polz']) eraS[k]=Math.round(eraS[k]*(0.85+R()*0.3));
   const cultNow= era==='today'||era==='modern'? ({frk:'de', celt:'en', dac:'sl', la:'es'})[P.cult]||P.cult : P.cult;   // 오늘의 프랑크인은 Karl von Laon이 아니다
@@ -4769,7 +4793,10 @@ function altHistMake(pidOrP, era, seed){
   const ev0=Math.max(P.hook[0]+5, year-WIN, EVMIN);
   const yrs=[]; const span=Math.max(20, year-ev0); for(let k=0;k<4;k++) yrs.push(Math.round(ev0+span*(0.1+0.8*(k+R()*0.8)/4)));
   yrs.sort((a,b)=>a-b);
-  const evs=E.ev.slice(); const chosen=[]; while(chosen.length<4 && evs.length){ chosen.push(evs.splice((R()*evs.length)|0,1)[0]); }
+  const evs= P.socialist && typeof ALT_EV_SOV!=='undefined'? ALT_EV_SOV.slice() : E.ev.concat(era==='today' && typeof ALT_EV_REG!=='undefined' && ALT_EV_REG[reg]? ALT_EV_REG[reg] : []);
+  // 유럽 사건(마녀 재판·동인도 회사·대헌장)은 유럽 땅에서만
+  if(reg && !['westeu','nordic','easteu'].includes(reg)) for(let k=evs.length-1;k>=0;k--) if(/마녀 재판|동인도 무역|대헌장/.test(evs[k])) evs.splice(k,1);
+  const chosen=[]; while(chosen.length<4 && evs.length){ chosen.push(evs.splice((R()*evs.length)|0,1)[0]); }
   const fy=y=>y<0? `기원전 ${-y}년` : `${y}년`;
   const tok=s=>s.replace(/\{E\}/g,P.e).replace(/\{R\}/g,Rn).replace(/\{P\}/g,()=>_ahPick(R,U).name).replace(/\{RELN\}/g, relN[1]);
   const chron=[`${fy(P.hook[0])}, 갈림길: ${P.hook[1]}`].concat(chosen.map((c,k)=>`${fy(yrs[k])}, ${tok(c)}`));
@@ -4780,7 +4807,7 @@ function altHistMake(pidOrP, era, seed){
   const group={id:('gen_'+pid+'_'+era+'_'+seed).replace(/[^A-Za-z0-9_]/g,'_'), label:`🎲 ${state} (${fy(year)})`, cc:ccs, note:'가상 역사', u:units};
   const est=E.estate? Object.assign({}, E.estate, E.estate.share!=null? {share:{'*':E.estate.share}} : {}) : null;
   if(est && !est.names) delete est.names;
-  const desc=`${fy(year)}, ${state}. 갈림길: ${P.hook[1]}. 주 ${U.length}곳, 집권 ${gov}, 가장 센 이웃은 ${rival? rival.name : '없음'}`;
+  const desc=`${fy(year)}, ${state}. 갈림길: ${P.hook[1]}. 주 ${U.length}곳, 집권 ${gov}, 가장 센 이웃은 ${rival? rival.name : '없음'}${reg && typeof ALT_REG_LABEL!=='undefined'? `. 정치 지형은 ${ALT_REG_LABEL[reg]}식` : ''}`;
   preset.desc=desc;
   const fx={intro:`${fy(year)}, 갈림길 뒤 ${year-P.hook[0]}년`, homeBase:ccs[0],
     king: (form==='ABSMON' || form==='CONSTMON')? {auto:true, gen:1+((R()*6)|0), age:25+((R()*35)|0), compet:+(0.2+R()*0.6).toFixed(2), reform:+(0.1+R()*0.6).toFixed(2), cruel:+(0.1+R()*0.5).toFixed(2)} : null,
@@ -4793,7 +4820,7 @@ function altHistMake(pidOrP, era, seed){
   const traits= E.traits? {'*':Object.assign({}, E.traits), [capU.name]:{urban:Math.min(0.6,E.traits.urban*2.5), wealth:Math.min(1.2,E.traits.wealth*1.3), ind:'gov'}} : null;
   const scen={id, label:`🎲 ${state} (${fy(year)})`, name:state, level:{key:'w:'+ccs[0], id:'h:'+group.id}, preset:('gen_'+pid+'_'+era+'_'+seed).replace(/[^A-Za-z0-9_]/g,'_'), desc, popK:E.popK, fx, gen:true};
   if(traits) scen.traits=traits;
-  return {scen, group, preset, key:scen.preset};
+  return {scen, group, preset, key:scen.preset, reg, roles:facs.map(x=>x.f[7]||'')};
 }
 // 등록 — 묶음표·프리셋·시나리오 표에 넣는다(이미 있으면 그대로)
 function altHistRegister(G){
@@ -4843,16 +4870,14 @@ function altHistInvent(seed, landKey){
   const base= landKey && WORLD_ADM[landKey]? landKey : K[(R()*K.length)|0];
   const X=cuGet('w:'+base); if(!X) return null;
   let la=0, lo=0, c=0; X.D.forEach((_,j)=>{ const g=X.D.geo && X.D.geo[j]; if(g){ la+=g[0]; lo+=g[1]; c++; } }); la/=c||1; lo/=c||1;
-  const reg=_ahRegion(la, lo), pick=a=>a[(R()*a.length)|0];
+  const reg= typeof _ahRegion2==='function'? (ALT_REG_ISO[base] || _ahRegion2(la, lo)) : _ahRegion(la, lo), pick=a=>a[(R()*a.length)|0];
   const land=['*'+base];
   if(R()<0.35){ try{ const NB=worldNeighbors(X.D.map((_,j)=>({key:'w:'+base, i:j})), 12).filter(o=>o.land && WORLD_ADM[o.base] && WORLD_ADM[o.base].r.length<=40); if(NB.length) land.push('*'+pick(NB).base); }catch(e){} }
-  const flav={westeu:'west', easteu:'slav', steppe:'steppe', east:'east', south:'south', mideast:'south', africaN:'south', africa:'west', americas:'west', oceania:'west'}[reg]||'west';
+  const IV= typeof ALT_INV!=='undefined' && ALT_INV[reg];
+  const flav= IV? IV.flav : {westeu:'west', easteu:'slav', steppe:'steppe', east:'east', south:'south', mideast:'south', africaN:'south', africa:'west', americas:'west', oceania:'west'}[reg]||'west';
   const S=ALT_SYL[flav], ns= flav==='east'? 1+((R()*2)|0) : 2+((R()*2)|0);
-  let e=''; for(let k=0;k<ns;k++) e+=pick(S); if(flav!=='east' && R()<0.4) e+=pick(['아','니아','안','스','르']);
-  const cult=pick(({westeu:['frk','celt','fr','es','la'], easteu:['sl','ru','dac','hu','gr'], steppe:['mn','tk','fa'], east:['ko','zh','mn','ja'], south:['in','fa'],
-    mideast:['ar','fa','tk'], africaN:['ar','fr'], africa:['fr','en','ar'], americas:['es','pt','en'], oceania:['en']})[reg]);
-  const rel=pick(({westeu:['christian','christian','pagan'], easteu:['orthodox','christian','pagan'], steppe:['pagan','islam','buddhist'], east:['buddhist','buddhist','pagan'],
-    south:['hindu','buddhist','islam'], mideast:['islam','islam','zoro'], africaN:['islam','christian'], africa:['pagan','christian','islam'], americas:['pagan','christian'], oceania:['pagan','christian']})[reg]);
+  let e=''; for(let k=0;k<ns;k++) e+=pick(S); if(flav!=='east' && R()<0.4) e+=pick(flav==='afr'? ['와','니','레','투'] : flav==='amer'? ['카','틀','코','나'] : ['아','니아','안','스','르']);
+  const cult= IV? pick(IV.cult) : 'frk', rel= IV? pick(IV.rel) : 'pagan';
   const steppe= reg==='steppe' && R()<0.6, merchant=R()<0.18;
   const W=WORLD_ADM[base], place=W.r[(R()*W.r.length)|0][0];
   let foe='이웃 나라'; try{ const NB=worldNeighbors(X.D.map((_,j)=>({key:'w:'+base, i:j})), 12); if(NB.length){ const o=NB.slice().sort((a,b)=>(b.pop||0)-(a.pop||0))[0]; foe=(ALT_NB.ancient[o.base]||ALT_NB.medieval[o.base]||'이웃 왕국'); } }catch(err){}
@@ -4863,7 +4888,7 @@ function altHistInvent(seed, landKey){
     `${J(foe,'의','의')} 왕이 ${place} 원정 중에 죽었다. 그 틈에 ${J(e,'이','가')} 독립을 선언했다`,
     `대역병이 지나간 뒤 ${J(e,'이','가')} 빈 땅을 차지했다. 살아남은 자들이 새 법을 만들었다`,
     `${place}의 은광이 발견되면서 ${e} 상인들이 ${foe}에서 떨어져 나왔다`];
-  return {id:`inv-${base}-${seed>>>0}`, e, land, cult, rel, steppe, merchant, big: X.D.length>40, invented:true, hook:[y, pick(hooks)]};
+  return {id:`inv-${base}-${seed>>>0}`, e, land, cult, rel, steppe, merchant, reg, big: X.D.length>40, invented:true, hook:[y, pick(hooks)]};
 }
 function altHistInventRandom(seed, landKey, era){
   seed= seed!=null? seed : (Math.random()*1e6)|0;
@@ -4871,6 +4896,910 @@ function altHistInventRandom(seed, landKey, era){
   const ok=altHistEras(P), R=_ahRng(seed+29); const e= era && ok.includes(era)? era : ok[(R()*ok.length)|0];
   return altHistRegister(altHistMake(P, e, seed));
 }
+
+// ════════ 가상 역사 — 20차: 민족 확장과 지역별 정당 지형 ════════
+// 08d-althist.js의 틀(민족 × 시대)에 두 가지를 더한다.
+//  1) 민족 45개 더: 이슬람·페르시아·인도·러시아·소련 대체역사·아프리카·아메리카 원주민·동남아·카프카스·북유럽
+//  2) 지역마다 다른 정당 지형: 오늘(2026)과 근대(1848~1925)는 지역 틀 전체를 바꾸고, 그 이전 시대는 지역 특유의 세력을 더한다.
+//     틀에서 집권 세력 하나 + 나머지 4~7개를 무작위로 뽑고, 이름도 후보 여럿 중 하나를 고른다(같은 지역이라도 판마다 다르다)
+// 정파 [이름(문자열 또는 후보 배열), 점유 가중, e, g, p, n, 색, 역할]. 역할: ruler(집권), rel(종교), nb(가장 센 이웃과 친한 쪽), reg(한 지방), min(소수민족)
+// 이름 자리표: @E 민족, @P 한 지방, @R 가장 센 이웃, @REL·@RELP 종교 세력·종교 정당, @C 수도 지방
+ALT_PEOPLES.push(
+  // ── 러시아 · 소련 대체역사 ──
+  {id:'kievrus', e:'루스', noun:'키예프 루스', land:['*UKR','*BLR'], cult:'ru', rel:'orthodox', reg:'russia', hook:[1240,'몽골군이 키예프 성벽 앞에서 물러났다. 황금 지붕의 성 소피아 성당은 불타지 않았다']},
+  {id:'tver', e:'트베리', land:['RU-TVE','RU-MOW','RU-MOS','RU-YAR','RU-VLA','RU-SMO','RU-KLU','RU-KOS','RU-IVA'], cult:'ru', rel:'orthodox', reg:'russia', hook:[1327,'트베리 봉기가 성공했다. 모스크바 대신 트베리가 루스의 땅을 모았다']},
+  {id:'kazan', e:'카잔', land:['RU-TA','RU-CU','RU-ME','RU-UD','RU-BA','RU-ULY'], cult:'tk', rel:'islam', steppe:true, reg:'steppe', hook:[1552,'이반 4세의 카잔 포위가 실패했다. 볼가의 첨탑들은 무너지지 않았다']},
+  {id:'sibir', e:'시비르', land:['RU-TYU','RU-OMS','RU-KGN','RU-SVE','RU-KHM','RU-YAN'], cult:'tk', rel:'islam', steppe:true, reg:'steppe', hook:[1582,'예르마크의 코사크들이 이르티시 강에서 전멸했다. 쿠춤 칸이 시비르를 지켰다']},
+  {id:'hetman', e:'코사크', noun:'헤트만국', land:['*UKR'], cult:'sl', rel:'orthodox', reg:'russia', hook:[1709,'폴타바에서 마제파와 카를 12세가 이겼다. 드니프로의 코사크는 차르의 신하가 되지 않았다']},
+  {id:'rusrep', e:'러시아', noun:'러시아 민주 연방', land:['*RUS'], cult:'ru', rel:'orthodox', reg:'russia', eras:['modern','today'], big:true, hook:[1918,'제헌의회가 해산되지 않았다. 볼셰비키는 의회 소수당으로 남았다']},
+  {id:'trotsky', e:'소비에트', land:['*RUS','*UKR','*BLR','*KAZ','*UZB'], cult:'su', rel:'atheist', reg:'russia', socialist:true, eras:['modern','today'], big:true, stateName:'소비에트 사회주의 공화국 연방',
+    hook:[1924,'레닌의 유언장이 당 대회에서 공개되어 스탈린이 서기장에서 물러났다. 트로츠키가 영구 혁명을 내걸었다']},
+  {id:'bukharin', e:'소비에트', land:['*RUS','*UKR','*BLR','*KAZ','*UZB','*GEO','*ARM','*AZE'], cult:'su', rel:'atheist', reg:'russia', socialist:true, eras:['modern','today'], big:true, stateName:'소비에트 연방(신경제)',
+    hook:[1928,'부하린의 신경제정책이 이겼다. 농업 집단화는 없었고, 시장과 협동조합이 계획 경제와 함께 남았다']},
+  // ── 이슬람 세계 ──
+  {id:'abbasid', e:'아바스', land:['*IRQ','*SYR','*JOR'], cult:'ar', rel:'islam', reg:'mideast', empire:true, hook:[1258,'훌레구의 몽골군이 바그다드 성벽 앞에서 물러났다. 지혜의 집 서고는 티그리스 강에 던져지지 않았다']},
+  {id:'fatimid', e:'파티마', land:['*EGY','*LBY'], cult:'ar', rel:'islam', reg:'africaN', hook:[1171,'살라딘이 파티마 칼리프를 폐하지 못했다. 카이로의 이스마일파 칼리프국이 이어졌다']},
+  {id:'ottofed', e:'오스만', noun:'오스만 연방', land:['*TUR','*SYR','*IRQ','*JOR'], cult:'tk', rel:'islam', reg:'mideast', eras:['modern','today'], big:true, hook:[1914,'오스만 제국이 대전에 참전하지 않았다. 제국은 무너지지 않고 연방으로 바뀌어 갔다']},
+  {id:'mughal', e:'무굴', land:['IN-UP','IN-DL','IN-HR','IN-PB','IN-RJ','IN-MP','IN-BR','IN-GJ','PK-PB','PK-SD','PK-IS'], cult:'fa', rel:'islam', reg:'south', empire:true, hook:[1739,'카르날에서 무굴 군이 나디르 샤를 막았다. 공작 왕좌는 델리에 남았다']},
+  {id:'bengal', e:'벵골', land:['*BGD','IN-WB','IN-TR','IN-AS'], cult:'in', rel:'islam', reg:'south', merchant:true, hook:[1757,'플라시 전투에서 시라지 웃다울라가 이겼다. 동인도회사는 벵골의 세금을 걷지 못했다']},
+  {id:'kilwa', e:'스와힐리', noun:'킬와', land:['TZ-02','TZ-19','TZ-12','TZ-17','TZ-25','KE-300'], cult:'bantu', rel:'islam', reg:'africa', merchant:true, hook:[1505,'포르투갈 함대가 킬와를 약탈하지 못했다. 인도양의 금 무역은 스와힐리 상인 손에 남았다']},
+  {id:'songhai', e:'송가이', land:['*MLI','*NER'], cult:'wafr', rel:'islam', reg:'africa', empire:true, hook:[1591,'톤디비에서 송가이 기병이 모로코 화승총 부대를 이겼다. 팀북투의 학자들은 마라케시로 끌려가지 않았다']},
+  // ── 페르시아 ──
+  {id:'achaem', e:'파르사', noun:'아케메네스', land:['*IRN','*IRQ','*AFG'], cult:'fa', rel:'zoro', reg:'persia', empire:true, hook:[-331,'가우가멜라에서 다리우스 3세가 알렉산드로스를 이겼다. 페르세폴리스는 불타지 않았다']},
+  {id:'safavid', e:'사파비', land:['*IRN','*AZE','*ARM'], cult:'fa', rel:'islam', reg:'persia', empire:true, hook:[1722,'굴나바드에서 사파비 군이 아프간 반군을 이겼다. 이스파한은 포위되지 않았다']},
+  {id:'khwarazm', e:'호라즘', land:['*UZB','*TKM'], cult:'fa', rel:'islam', reg:'steppe', hook:[1219,'호라즘 샤가 칭기즈 칸의 사절을 죽이지 않았다. 몽골의 서방 원정은 오지 않았다']},
+  {id:'mosaddegh', e:'이란', land:['*IRN'], cult:'fa', rel:'islam', reg:'persia', eras:['today'],
+    facNow:[[['민족전선(모사데크파)','이란 민족전선'],30,-0.1,-0.3,0.3,0.7,'#2E8B57','ruler'],[['이란당','자유 운동'],14,0.3,-0.2,0,0.4,'#2980B9'],[['투데당'],12,-0.9,-0.3,0.4,0,'#B71C1C'],[['이슬람 연합 협회','원리주의자 연합'],14,0,0.9,0.5,0.5,'#145A32','rel'],[['입헌 왕정 연합','팔라비 지지자 연합'],10,0.6,0.5,0,0.5,'#D4AC0D'],[['석유 노동자 연맹'],6,-0.6,0,0.5,0.3,'#E67E22'],[['@P 민족 운동','@P 민주당'],7,0,0.2,0.4,0.3,'#F1C40F','reg'],[['녹색 희망 운동'],6,0.3,-0.7,0.1,-0.2,'#58D68D']], hook:[1953,'모사데크 정부가 쿠데타를 버텼다. 석유는 국유화된 채로 남고 의회가 나라를 이끌었다']},
+  // ── 인도 ──
+  {id:'maurya', e:'마우리아', land:['IN-BR','IN-UP','IN-JH','IN-WB','IN-OR','IN-MP'], cult:'in', rel:'buddhist', reg:'south', empire:true, hook:[-185,'푸샤미트라의 반란이 실패했다. 아소카의 법륜은 계속 굴렀다']},
+  {id:'vijay', e:'비자야나가르', land:['IN-KA','IN-AP','IN-TG','IN-TN','IN-GA'], cult:'in', rel:'hindu', reg:'south', empire:true, hook:[1565,'탈리코타 전투에서 비자야나가르가 이겼다. 함피의 사원 거리는 약탈되지 않았다']},
+  {id:'maratha', e:'마라타', land:['IN-MH','IN-GJ','IN-MP','IN-GA','IN-CT'], cult:'in', rel:'hindu', reg:'south', hook:[1761,'3차 파니파트 전투에서 마라타 연합이 이겼다. 델리의 황제는 마라타의 보호를 받았다']},
+  {id:'sikh', e:'칼사', noun:'시크', land:['IN-PB','IN-HR','IN-HP','IN-JK','PK-PB','PK-IS','PK-KP'], cult:'in', rel:'sikh', reg:'south', hook:[1849,'칠리안왈라 뒤 동인도회사가 펀자브 병합을 포기했다. 시크 제국이 이어졌다']},
+  // ── 동아시아 · 동남아시아 ──
+  {id:'champa', e:'참파', land:['VN-27','VN-29','VN-31','VN-32','VN-34','VN-36','VN-40','VN-DN','VN-30','VN-28','VN-33'], cult:'km', rel:'hindu', reg:'seasia', merchant:true, hook:[1471,'참파의 수도 비자야가 대월의 공세를 막아냈다']},
+  {id:'khmer', e:'크메르', land:['*KHM','TH-30','TH-31','TH-32','TH-33','TH-34'], cult:'km', rel:'buddhist', reg:'seasia', empire:true, hook:[1431,'앙코르가 아유타야의 포위를 버텼다. 바라이 저수지와 운하는 버려지지 않았다']},
+  {id:'majapahit', e:'마자파힛', land:['ID-JT','ID-JI','ID-JB','ID-YO','ID-BA','ID-BT','ID-JK','ID-NB'], cult:'jv', rel:'hindu', reg:'seasia', empire:true, merchant:true, hook:[1527,'데막 술탄국의 공세를 막아냈다. 자와의 힌두 왕국은 발리로 물러나지 않았다']},
+  {id:'tibet', e:'토번', land:['CN-XZ','CN-QH','CN-SC'], cult:'bo', rel:'buddhist', reg:'steppe', hook:[842,'랑다르마 왕이 암살되지 않았다. 토번 제국은 갈라지지 않았다']},
+  {id:'dali', e:'대리', land:['CN-YN','CN-GZ'], cult:'zh', rel:'buddhist', reg:'seasia', hook:[1253,'쿠빌라이의 대리 원정이 창산 아래서 꺾였다. 단씨 왕조가 이어졌다']},
+  // ── 아프리카 ──
+  {id:'zulu', e:'줄루', land:['ZA-NL','ZA-MP','ZA-GT','ZA-LP'], cult:'bantu', rel:'pagan', reg:'africa', hook:[1879,'울룬디 전투 뒤에도 줄루 왕국이 무너지지 않았다. 세츠와요는 왕좌를 지켰다']},
+  {id:'ashanti', e:'아샨티', land:['*GHA'], cult:'wafr', rel:'pagan', reg:'africa', hook:[1900,'황금 의자 전쟁에서 야 아산테와의 군대가 이겼다. 황금 의자는 끝내 내주지 않았다']},
+  {id:'kongo', e:'콩고', land:['AO-ZAI','AO-UIG','AO-BGO','AO-LUA','AO-CNO','AO-MAL','AO-CAB'], cult:'bantu', rel:'christian', reg:'africa', hook:[1665,'음브윌라 전투에서 콩고 왕 안토니우 1세가 포르투갈 군을 이겼다']},
+  {id:'abyssinia', e:'아비시니아', land:['*ETH'], cult:'am', rel:'orthodox', reg:'africa', eras:['modern','today'], hook:[1936,'이탈리아군이 아디스아바바에 들어오지 못했다. 황제는 망명하지 않았다']},
+  // ── 아메리카 ──
+  {id:'mexica', e:'메시카', noun:'아스테카', land:['MX-MEX','MX-DIF','MX-PUE','MX-TLA','MX-MOR','MX-HID','MX-GRO','MX-VER','MX-OAX','MX-QUE'], cult:'nah', rel:'pagan', reg:'latam', empire:true, hook:[1521,'테노치티틀란이 코르테스의 포위를 버텼다. 호수 위의 도시는 무너지지 않았다']},
+  {id:'inca', e:'타완틴수유', noun:'잉카', land:['*PER','*BOL','*ECU'], cult:'qu', rel:'pagan', reg:'latam', empire:true, hook:[1532,'카하마르카에서 아타왈파가 사로잡히지 않았다. 피사로의 부대는 해안으로 쫓겨났다']},
+  {id:'iroquois', e:'하우데노사우니', land:['US-NY','US-PA','US-OH','CA-ON','CA-QC'], cult:'iro', rel:'pagan', reg:'northam', hook:[1779,'설리번 원정이 실패했다. 여섯 부족 연맹의 긴 집은 불타지 않았다']},
+  {id:'mapuche', e:'마푸체', noun:'아라우카니아', land:['CL-AR','CL-BI','CL-LR','CL-LL','CL-NB'], cult:'qu', rel:'pagan', reg:'latam', hook:[1883,'아라우카니아 점령이 실패했다. 비오비오 강 남쪽은 마푸체의 땅으로 남았다']},
+  {id:'grancol', e:'콜롬비아', noun:'그란 콜롬비아', land:['*COL','*VEN','*ECU','*PAN'], cult:'es', rel:'christian', reg:'latam', eras:['modern','today'], hook:[1830,'볼리바르가 결핵에서 살아났다. 그란 콜롬비아는 셋으로 갈라지지 않았다']},
+  {id:'brazilemp', e:'브라질', land:['*BRA'], cult:'pt', rel:'christian', reg:'latam', eras:['modern','today'], big:true, hook:[1889,'공화파 쿠데타가 실패했다. 페드루 2세의 브라질 제국이 이어졌다']},
+  {id:'texas', e:'텍사스', land:['US-TX','US-OK','US-NM'], cult:'en', rel:'christian', reg:'northam', eras:['modern','today'], hook:[1845,'텍사스 의회가 미국 병합안을 부결했다. 외로운 별 공화국이 남았다']},
+  // ── 오세아니아 · 카프카스 · 유럽 ──
+  {id:'maori', e:'마오리', land:['*NZL'], cult:'mi', rel:'pagan', reg:'oceania', hook:[1840,'와이탕이 조약 대신 1835년 독립 선언이 지켜졌다. 연합 부족 의회가 아오테아로아를 다스렸다']},
+  {id:'georgia', e:'조지아', land:['*GEO'], cult:'ka', rel:'orthodox', reg:'caucasus', hook:[1801,'러시아가 카르틀리-카헤티를 병합하지 않았다. 바그라티오니 왕가가 이어졌다']},
+  {id:'armenia', e:'아르메니아', land:['*ARM','TR-36','TR-75','TR-04','TR-65','TR-25','TR-13','TR-49','TR-76'], cult:'hy', rel:'christian', reg:'caucasus', eras:['modern','today'], hook:[1920,'세브르 조약이 지켜졌다. 아라라트 산은 아르메니아의 국경 안에 남았다']},
+  {id:'bohemia', e:'보헤미아', land:['*CZE'], cult:'sl', rel:'christian', reg:'easteu', hook:[1620,'백산 전투에서 보헤미아 신분들이 이겼다. 후스파의 나라는 합스부르크에 무릎 꿇지 않았다']},
+  {id:'occitan', e:'오크', noun:'옥시타니아', land:['FR-09','FR-11','FR-12','FR-30','FR-31','FR-32','FR-34','FR-46','FR-48','FR-65','FR-66','FR-81','FR-82'], cult:'fr', rel:'christian', reg:'westeu', hook:[1213,'뮈레 전투에서 툴루즈 백작과 아라곤 왕이 이겼다. 카타리파는 화형대에 오르지 않았다']},
+  {id:'kalmar', e:'칼마르', noun:'칼마르 연합', land:['*DNK','*SWE','*NOR','*FIN'], cult:'nord', rel:'christian', reg:'nordic', hook:[1523,'구스타브 바사의 반란이 실패했다. 북유럽 세 왕관은 하나로 남았다']},
+);
+Object.assign(ALT_REL, {atheist:['과학적 무신론 협회','무신론을 국시로'], sikh:['칼사 회의','시크 신앙을']});
+Object.assign(ALT_RELP, {atheist:'무신론 연맹', sikh:'아칼리당'});
+// 나라(ISO3) → 지역. 위경도로 가르기 애매한 곳만 적는다
+const ALT_REG_ISO={AUT:'westeu',CHE:'westeu',ITA:'westeu',GRC:'westeu',CZE:'easteu',SVK:'easteu',HUN:'easteu',SVN:'easteu',HRV:'easteu',POL:'easteu',LTU:'easteu',LVA:'easteu',EST:'easteu',
+  FIN:'nordic',ISL:'nordic',UKR:'russia',BLR:'russia',MDA:'easteu',TUR:'mideast',ISR:'mideast',CYP:'westeu',MNG:'steppe',KAZ:'steppe',KGZ:'steppe',UZB:'steppe',TKM:'steppe',TJK:'steppe',AFG:'persia',
+  PAK:'south',GEO:'caucasus',ARM:'caucasus',AZE:'caucasus',EGY:'africaN',LBY:'africaN',SDN:'africaN',MRT:'africaN',USA:'northam',CAN:'northam',MEX:'latam'};
+// 땅 → 지역(인구 가중 중심 + 표)
+function _ahRegionOf(A, P){
+  if(P && P.reg) return P.reg;
+  const by=new Map(); for(const a of A){ const k=a.k.slice(2); by.set(k,(by.get(k)||0)+a.pop); }
+  const main=[...by.entries()].sort((a,b)=>b[1]-a[1])[0]; if(main && ALT_REG_ISO[main[0]]) return ALT_REG_ISO[main[0]];
+  let w=0, la=0, lo=0; for(const a of A){ w+=a.pop; la+=a.lat*a.pop; lo+=a.lon*a.pop; }
+  return _ahRegion2(la/Math.max(1e-9,w), lo/Math.max(1e-9,w));
+}
+function _ahRegion2(lat, lon){
+  if(lon<-30 || lon>170) return lat>=25? 'northam' : 'latam';
+  if(lat<-10 && lon>110) return 'oceania';
+  if(lat<15 && lon>-20 && lon<52) return 'africa';
+  if(lat>=15 && lat<37.5 && lon>=-20 && lon<34) return 'africaN';
+  if(lon>=95 && lat<22) return 'seasia';
+  if(lon>=85 && lon<125 && lat>=41) return 'steppe';
+  if(lon>=95) return 'east';
+  if(lon>=66 && lat<36) return 'south';
+  if(lat>=38.5 && lat<44 && lon>=39 && lon<50.5) return 'caucasus';
+  if(lon>=46 && lon<66 && lat>=24 && lat<40) return 'persia';
+  if(lon>=34 && lat<38.5) return 'mideast';
+  if(lon>=50 && lat>=36 && lat<56) return 'steppe';
+  if(lon>=27 && lat>=44) return 'russia';
+  if(lat>=56 && lon>=4 && lon<32) return 'nordic';
+  if(lon>=26 && lat<44) return 'mideast';
+  if(lon>=16 || (lon>=12 && lat>=50.5)) return 'easteu';
+  return 'westeu';
+}
+const ALT_REG_LABEL={westeu:'서유럽', nordic:'북유럽', easteu:'중동부 유럽', russia:'러시아·옛 소련', mideast:'중동', africaN:'북아프리카', persia:'페르시아', south:'남아시아', east:'동아시아', seasia:'동남아시아',
+  steppe:'중앙아시아 초원', caucasus:'카프카스', africa:'사하라 이남 아프리카', latam:'라틴아메리카', northam:'북아메리카', oceania:'오세아니아'};
+// ── 오늘(2026) — 지역마다 정당 지형이 다르다 ──
+const ALT_FAC_NOW={
+  westeu:[[['@E 기독민주연합','@E 인민당','공화당'],24,0.4,0.4,-0.1,0.3,'#1F3A93','ruler'],[['사회민주당','사회당','노동당'],22,-0.5,-0.3,0.1,0,'#C0392B'],[['녹색당','생태당','녹색 대안'],10,-0.4,-0.8,0,-0.4,'#2E8B57'],
+    [['자유민주당','민주개혁운동','시민 자유당'],10,0.7,-0.5,-0.2,-0.2,'#D4A017'],[['@E 국민전선','@E를 위한 대안','@E 우선당','국민연합'],14,0.1,0.7,0.7,0.9,'#2C3E50'],[['좌파당','굴복하지 않는 @E','사회주의 대안'],8,-0.9,-0.4,0.5,-0.1,'#8E1B1B'],
+    [['@P 자치연합','@P 민족당','@P 독립 운동'],6,0,0.2,0.3,0.4,'#8E44AD','reg'],[['해적당','동물보호당','볼트 유럽'],3,0,-0.7,0.3,-0.5,'#7F8C8D'],[['농민시민운동','농촌당'],4,0.3,0.5,0.5,0.4,'#6B8E23']],
+  nordic:[[['사회민주노동당','노동당'],26,-0.4,-0.3,0,0.1,'#C0392B','ruler'],[['온건당','보수당','우파당'],20,0.6,0.2,-0.2,0.2,'#1F6FB2'],[['중앙당','농민연합'],9,0.2,0.3,0.1,0.3,'#2E8B57'],
+    [['@E 민주당','진보당','@E인당'],15,0.2,0.6,0.6,0.9,'#F2C200'],[['좌파당','사회주의 인민당','적록동맹'],8,-0.8,-0.5,0.3,-0.1,'#8E1B1B'],[['녹색당','환경당'],6,-0.5,-0.8,0,-0.4,'#27AE60'],
+    [['자유당','급진자유당'],6,0.6,-0.6,-0.2,-0.3,'#0E7C86'],[['기독교민주당'],5,0.2,0.7,0,0.2,'#2C3E8F'],[['@P 연합','@P 사미 연합'],3,0,0,0.2,0.3,'#8E44AD','reg']],
+  easteu:[[['법과정의','@E 민족보수연합','조국과 신앙'],26,0.0,0.8,0.5,0.8,'#1F3A93','ruler'],[['시민연단','@E 시민연합','친유럽 시민당'],22,0.5,-0.2,-0.2,-0.4,'#E67E22'],
+    [['사회민주연합','민주좌파연합'],10,-0.4,0.1,0.2,0.1,'#C0392B'],[['농민당','인민농민당'],7,-0.1,0.5,0.4,0.4,'#2E8B57'],[['자유주의 개혁당','현대당','새 희망'],7,0.8,-0.5,-0.1,-0.5,'#D4A017'],
+    [['@E 민족동맹','조국 수호 운동','자유 독립 연합'],9,0.1,0.8,0.8,1.0,'#2C3E50'],[['@P 소수민족 연합','@P 소수민족 권리 운동'],5,0,0.2,0.1,-0.5,'#16A085','min'],[['반부패 운동','보통사람들','시민 저항'],8,0.1,0,0.8,0.2,'#9B59B6']],
+  russia:[[['통합 @E','@E의 길','강한 @E'],38,0.3,0.8,0.2,0.7,'#1F3A93','ruler'],[['@E 공산당'],14,-0.9,0.6,0.5,0.6,'#B71C1C'],[['@E 자유민주당','@E 민족당'],10,0.1,0.7,0.9,0.9,'#F1C40F'],
+    [['정의 @E','공정 @E'],8,-0.5,0.4,0.4,0.4,'#E67E22'],[['야블로코','민주 선택','자유주의 야당 연합'],6,0.6,-0.6,-0.1,-0.4,'#27AE60'],[['새 사람들','청년 개혁당'],5,0.5,-0.3,0.3,0,'#3FA7D6'],
+    [['@P 민족 운동','@P 자치 회의'],5,0,0.4,0.4,0.2,'#8E44AD','reg'],[['연금생활자당'],3,-0.3,0.4,0.5,0.2,'#95A5A6'],[['@R 우호 회의'],3,0.3,0.4,0,-0.6,'#16A085','nb']],
+  mideast:[[['정의발전당','@E 국민연합','@E 민족회의'],30,0.2,0.7,0.4,0.5,'#E67E22','ruler'],[['공화인민당','세속 민족주의 전선'],18,-0.1,-0.4,0,0.6,'#C0392B'],
+    [['자유정의당(무슬림형제단)','이슬람 행동전선'],12,0,0.9,0.5,0.3,'#27AE60','rel'],[['누르당','이슬람 덕행당'],6,0.1,1,0.4,0.2,'#145A32',null,'islam'],[['아랍사회주의 부흥당','나세르주의 연합'],8,-0.6,0.5,0.4,0.8,'#7B241C'],
+    [['자유주의 개혁당','미래 운동'],6,0.7,-0.5,-0.2,-0.3,'#2980B9'],[['@P 민주당','@P 부족 연합','@P 민족 운동'],8,0,0.3,0.3,0.4,'#F1C40F','reg'],[['공산당'],3,-0.9,-0.3,0.2,0,'#B71C1C'],
+    [['국민수호당(군부)','질서와 안정'],6,0.3,0.9,0.3,0.8,'#566573']],
+  africaN:[[['민족해방전선','@E 민족민주연합','국민연합(왕정)'],30,-0.2,0.6,0.4,0.8,'#1E8449','ruler'],[['엔나흐다','이슬람 구국전선','정의발전당'],18,0,0.85,0.5,0.3,'#27AE60','rel'],
+    [['노동자당','사회주의 세력 전선'],8,-0.8,-0.2,0.4,0.2,'#C0392B'],[['@P 문화민주연합','@P 아마지그 운동'],7,0,-0.2,0.3,0.3,'#F39C12','reg'],[['자유주의 개혁당','현대 @E'],8,0.7,-0.5,-0.2,-0.2,'#2980B9'],
+    [['살라피 진정당'],4,0.1,1,0.4,0.2,'#145A32',null,'islam'],[['국민수호당(군부)'],6,0.3,0.9,0.3,0.8,'#566573'],[['청년 시위 연합'],5,-0.2,-0.5,0.8,0.2,'#9B59B6']],
+  persia:[[['원리주의자 연합','이슬람 혁명 견고 전선'],30,0,0.9,0.5,0.6,'#145A32','ruler','islam'],[['@E 민족전선','국민 부흥당','@E 제국 재건당'],30,0.2,0.5,0.3,0.8,'#145A32','ruler','!islam'],[['개혁파 연합','@E 참여전선'],22,0.2,-0.3,0,0.1,'#27AE60'],[['건설의 일꾼당'],9,0.6,0.2,-0.2,0.2,'#2980B9'],
+    [['녹색 희망 운동'],8,0.3,-0.7,0.1,-0.2,'#58D68D'],[['저항 전선(혁명수비대 계열)'],8,0,0.95,0.6,0.9,'#566573',null,'islam'],[['@P 민족 운동','@P 민주당'],7,0,0.2,0.4,0.3,'#F1C40F','reg'],
+    [['투데당(공산)'],3,-0.9,-0.2,0.3,0,'#B71C1C'],[['입헌 왕정 연합'],4,0.6,0.4,0,0.5,'#D4AC0D']],
+  south:[[['@E 국민회의'],24,-0.1,-0.2,0.1,0.2,'#5DADE2','ruler'],[['인민당(힌두 민족주의)','민족 의용단 정치 전선'],26,0.4,0.8,0.5,0.9,'#F39C12'],[['@E 공산당(마르크스주의)'],6,-0.9,-0.2,0.3,0,'#C0392B'],
+    [['@P 진보연맹','@P 지역당','@P 국민당'],12,-0.2,0.1,0.5,0.6,'#E74C3C','reg'],[['대중사회당','달리트 해방 전선'],7,-0.5,-0.1,0.6,0.1,'#2E86C1'],[['보통사람당','반부패 운동'],7,-0.2,-0.2,0.7,0,'#48C9B0'],
+    [['@RELP'],6,0.1,0.8,0.3,0.3,'#1E8449','rel'],[['스와탄트라(자유시장)'],3,0.8,0.2,-0.2,0.1,'#D4AC0D'],[['농민 연합 전선'],5,-0.3,0.4,0.6,0.4,'#6B8E23']],
+  east:[[['자유민주당','국민당','민주자유당'],30,0.5,0.5,-0.1,0.4,'#E74C3C','ruler'],[['민주당','입헌민주당','더불어 민주연합'],22,-0.2,-0.4,0,0,'#2E86C1'],[['공명당','정토 불교당'],6,0,0.5,0.1,0.1,'#F1C40F','rel'],
+    [['공산당'],5,-0.9,-0.4,0.3,0,'#B71C1C'],[['유신회','개혁신당'],8,0.6,0.2,0.5,0.3,'#58D68D'],[['참정당','국민우선당'],6,0.2,0.8,0.7,0.9,'#2C3E50'],[['정의당','사회민주당'],5,-0.6,-0.6,0.2,-0.1,'#F39C12'],
+    [['@P 지역당'],4,0,0.2,0.4,0.4,'#8E44AD','reg'],[['녹색당'],2,-0.4,-0.8,0,-0.4,'#27AE60']],
+  seasia:[[['국민전선','직능단(골카르)','국민단결당'],30,0.4,0.6,0.1,0.6,'#1F3A93','ruler'],[['민주행동당','투쟁민주당'],16,-0.3,-0.2,0.4,0.2,'#C0392B'],[['@RELP'],10,0,0.85,0.4,0.3,'#1E8449','rel'],
+    [['인민정의당','개혁당'],8,0.2,-0.4,0.3,0,'#3498DB'],[['인민권력당(붉은 셔츠)','@E를 사랑하는 당'],12,-0.3,0.1,0.8,0.3,'#E74C3C'],[['국민수호당(군부)'],7,0.3,0.9,0.3,0.8,'#566573'],
+    [['미래전진당'],8,-0.3,-0.8,0.3,-0.3,'#E67E22'],[['@P 자치당'],5,0,0.2,0.4,0.5,'#8E44AD','reg']],
+  steppe:[[['누르 @E','@E의 빛','조국 연합'],44,0.3,0.8,0.3,0.6,'#3498DB','ruler'],[['@E 공산당'],8,-0.9,0.5,0.4,0.4,'#B71C1C'],[['농민당'],6,-0.2,0.5,0.4,0.4,'#2E8B57'],
+    [['밝은 길 민주당'],7,0.6,-0.3,0,0.1,'#F1C40F'],[['이슬람 부흥당'],5,0,0.9,0.5,0.3,'#1E8449','rel'],[['@E 민족 애국당'],7,0.1,0.7,0.7,0.9,'#2C3E50'],[['@P 씨족 연합'],5,0,0.4,0.3,0.4,'#8E44AD','reg'],
+    [['@R 우호 연합'],4,0.2,0.5,0.1,-0.6,'#16A085','nb']],
+  caucasus:[[['@E의 꿈','공화당','신 @E 연합'],30,0.1,0.6,0.4,0.6,'#3498DB','ruler'],[['연합 민족 운동','시민 계약'],18,0.5,-0.3,0.2,0.3,'#E74C3C'],[['@E 교회 수호당'],7,0.1,0.95,0.4,0.7,'#7F6A93','rel'],
+    [['@E 혁명연맹'],8,-0.4,0.4,0.3,0.95,'#B71C1C'],[['친유럽 @E'],8,0.5,-0.6,-0.1,-0.4,'#2980B9'],[['@R 우호 사회당'],6,-0.3,0.4,0.2,-0.6,'#16A085','nb'],[['@P 자치당'],5,0,0.3,0.3,0.4,'#8E44AD','reg']],
+  africa:[[['@E 민족회의','해방전선','@E 인민운동'],34,-0.2,0.3,0.5,0.6,'#1E8449','ruler'],[['민주동맹','진보변화연합'],16,0.5,-0.3,-0.1,-0.2,'#2E86C1'],[['경제자유투사','혁명적 인민당'],9,-0.9,0,0.9,0.6,'#C0392B'],
+    [['@P 부족연합','@P 자유당','@P 인민회의'],10,0,0.4,0.4,0.6,'#F39C12','reg'],[['@RELP'],7,0.2,0.85,0.4,0.4,'#7F6A93','rel'],[['구국위원회(군부)'],6,0.2,0.9,0.4,0.8,'#566573'],
+    [['노동조합 회의당'],6,-0.6,-0.1,0.4,0.1,'#E74C3C'],[['청년 변화 운동','지금 바꾸자'],6,-0.1,-0.4,0.8,0.2,'#9B59B6']],
+  latam:[[['정의당','민족해방운동','시민혁명운동'],28,-0.3,0.3,0.8,0.5,'#5DADE2','ruler'],[['급진시민연합','공화제안','민주중도당'],18,0.5,0.1,-0.2,0,'#E74C3C'],[['노동자당','광역전선','사회주의당'],14,-0.7,-0.4,0.3,0,'#C0392B'],
+    [['기독사회당','국민행동당'],8,0.4,0.6,0,0.2,'#2C3E8F'],[['원주민 사회주의 운동','파차쿠티 운동','토지 없는 자들의 당'],7,-0.6,0.1,0.6,0.3,'#27AE60'],[['질서와 진보당','국민혁신(군부 계열)'],8,0.5,0.8,0.5,0.6,'#2C3E50'],
+    [['@P 자치운동','@P 연방주의자'],6,0,0.2,0.4,0.4,'#8E44AD','reg'],[['자유지상 전진'],6,0.95,-0.2,0.7,0.3,'#8E44AD'],[['녹색 생태당'],3,-0.4,-0.8,0,-0.4,'#58D68D']],
+  northam:[[['민주당','자유당'],34,-0.2,-0.4,0,0,'#2E86C1','ruler'],[['공화당','보수당'],34,0.6,0.6,0.2,0.4,'#E74C3C'],[['신민주당','노동가족당'],8,-0.6,-0.5,0.2,-0.1,'#F39C12'],
+    [['녹색당'],4,-0.5,-0.8,0,-0.4,'#27AE60'],[['자유지상당'],5,0.9,-0.6,0.2,0,'#D4AC0D'],[['@P 블록','@P 독립당'],7,0,0.2,0.3,0.6,'#8E44AD','reg'],[['헌법당','@E 우선당'],4,0.5,0.9,0.4,0.7,'#2C3E50']],
+  oceania:[[['노동당'],32,-0.4,-0.4,0,0,'#E74C3C','ruler'],[['국민당','자유당'],30,0.6,0.4,-0.1,0.3,'#2E86C1'],[['녹색당'],9,-0.6,-0.8,0,-0.4,'#27AE60'],[['@E 제일당','하나의 국민'],6,0.1,0.6,0.7,0.8,'#2C3E50'],
+    [['@P 원주민당','마오리당'],6,-0.3,0,0.4,0.6,'#8E1B1B','reg'],[['ACT(자유지상)'],6,0.9,-0.4,0,0,'#F1C40F'],[['기회당','청록 독립'],4,0.2,-0.5,0.2,-0.2,'#16A085']],
+};
+// ── 근대(1848~1925) ──
+const ALT_FAC_MOD={
+  westeu:[[['보수당','국왕 지지 연합'],26,0.4,0.6,-0.3,0.5,'#1F3A93','ruler'],[['자유당','진보자유당'],20,0.6,-0.3,-0.2,0.1,'#D4A017'],[['가톨릭 중앙당','개신교 인민당'],12,0.1,0.8,0.1,0.3,'#7F6A93','rel'],
+    [['사회민주당','노동당'],14,-0.6,-0.2,0.3,0,'#C0392B'],[['농민동맹'],8,-0.2,0.5,0.4,0.4,'#2E8B57'],[['@E 민족당','범@E 연맹'],8,0.1,0.6,0.5,0.9,'#7B3F00'],[['@P 자치당'],6,0,0.3,0.3,0.4,'#8E44AD','reg'],[['무정부주의 연맹'],3,-1,-0.9,0.8,-0.5,'#111111']],
+  nordic:[[['보수당(우파)'],26,0.4,0.6,-0.3,0.5,'#1F6FB2','ruler'],[['좌파 자유당'],22,0.5,-0.3,0,0.2,'#0E7C86'],[['사회민주노동당'],16,-0.6,-0.2,0.3,0,'#C0392B'],[['농민동맹'],12,-0.1,0.4,0.4,0.4,'#2E8B57'],
+    [['급진자유당'],8,0.3,-0.6,0.1,-0.1,'#D4A017'],[['기독인민당','금주 운동'],5,0,0.8,0.2,0.2,'#7F6A93','rel'],[['@P 연합'],4,0,0.3,0.3,0.4,'#8E44AD','reg']],
+  easteu:[[['보수 귀족당'],26,0.4,0.7,-0.3,0.5,'#6B2D8F','ruler'],[['자유당'],14,0.6,-0.3,-0.2,0.1,'#D4A017'],[['농민당','인민당'],18,-0.3,0.4,0.5,0.5,'#2E8B57'],[['@E 민족민주당'],12,0.2,0.6,0.5,0.9,'#7B3F00'],
+    [['사회민주당'],9,-0.6,-0.2,0.3,0,'#C0392B'],[['@P 소수민족 연합'],6,0,0.3,0.2,-0.5,'#16A085','min'],[['유대인 노동자 연맹'],3,-0.7,-0.4,0.3,-0.3,'#2E86C1'],[['@R 친선파'],4,0.4,0.3,-0.2,-0.7,'#2E8B7A','nb']],
+  russia:[[['10월당','국왕파'],24,0.4,0.7,-0.2,0.6,'#1F3A93','ruler'],[['입헌민주당(카데트)'],18,0.5,-0.4,-0.1,0.1,'#D4A017'],[['사회혁명당'],18,-0.6,-0.1,0.6,0.3,'#E74C3C'],
+    [['사회민주노동당(볼셰비키)'],8,-1,0.2,0.6,-0.2,'#8E1B1B'],[['멘셰비키'],6,-0.7,-0.3,0.2,-0.1,'#C0392B'],[['@E 인민 연맹(흑백인단)'],8,0.2,0.95,0.8,1,'#111111'],[['트루도비키(노동파)'],6,-0.5,-0.2,0.5,0.2,'#F39C12'],
+    [['@P 민족 자치파','@P 지방 자치 연맹'],6,0,0.5,0.3,0.3,'#1E8449','reg']],
+  mideast:[[['통일진보위원회','청년 @E인'],28,0,0.5,0.3,0.9,'#C0392B','ruler'],[['자유연합','지방분권당'],18,0.5,-0.2,-0.1,0.1,'#2980B9'],[['이슬람 연합','칼리프 수호회'],14,0,0.95,0.4,0.4,'#1E8449','rel'],
+    [['@P 혁명연맹','@P 소수민족 연합'],8,-0.2,0.2,0.4,0.2,'#F39C12','min'],[['아랍 민족 협회','범아랍 청년회'],8,0,0.4,0.5,0.8,'#27AE60'],[['사회주의 노동당'],4,-0.8,-0.3,0.4,0,'#8E1B1B'],[['범@E 청년회','@E 민족 협회'],6,0.1,0.6,0.5,1,'#7B3F00']],
+  africaN:[[['베이 궁정파','술탄 궁정파'],26,0.3,0.8,-0.2,0.4,'#6B2D8F','ruler'],[['청년 @E인 개혁파'],16,0.4,-0.2,0.2,0.6,'#C0392B'],[['울라마 보수파'],14,0,0.95,0.3,0.4,'#1E8449','rel'],
+    [['와프드(민족대표단)','독립당'],16,0.1,0.2,0.5,0.9,'#27AE60'],[['@P 부족 동맹'],8,0,0.5,0.3,0.5,'#F39C12','reg'],[['@R 보호령 수용파'],6,0.5,0.3,-0.3,-0.7,'#2E8B7A','nb']],
+  persia:[[['@E 궁정파','샤 궁정파'],26,0.3,0.8,-0.2,0.5,'#6B2D8F','ruler'],[['입헌혁명파(민주당)'],20,0.1,-0.4,0.4,0.6,'#27AE60'],[['온건 사회당'],12,0.3,0.3,0,0.4,'#2980B9'],
+    [['울라마 보수파'],14,0,0.95,0.3,0.4,'#1E8449','rel'],[['@P 부족 동맹'],8,0,0.5,0.3,0.4,'#F39C12','reg'],[['사회민주당'],5,-0.7,-0.3,0.5,0.1,'#C0392B'],[['@R 친선파'],5,0.4,0.3,-0.2,-0.7,'#2E8B7A','nb']],
+  south:[[['@E 궁정파','마하라자 궁정파'],22,0.3,0.7,-0.2,0.4,'#6B2D8F','ruler'],[['@E 국민회의'],20,0,-0.2,0.4,0.7,'#5DADE2'],[['무슬림 연맹'],10,0.2,0.6,0.3,0.3,'#1E8449'],
+    [['힌두 대회의'],8,0.3,0.85,0.4,0.9,'#F39C12'],[['정의당(비브라만 운동)'],8,-0.3,-0.3,0.5,0.3,'#E74C3C'],[['스와라지당'],8,0,-0.1,0.5,0.8,'#48C9B0'],[['@P 지역 회의','@P 자치 연맹'],6,0,0.5,0.4,0.5,'#D35400','reg'],[['공산당'],3,-1,-0.3,0.6,0,'#B71C1C']],
+  east:[[['근왕 수구파','보수 원로파'],24,0.2,0.85,-0.2,0.6,'#6B2D8F','ruler'],[['입헌파','개화 독립당'],18,0.4,-0.2,0.1,0.5,'#2980B9'],[['혁명당','공화혁명당'],12,-0.2,-0.4,0.6,0.7,'#C0392B'],
+    [['보황당'],8,0.2,0.7,0,0.4,'#D4AC0D'],[['@REL 민회'],8,-0.2,0.6,0.7,0.6,'#7F6A93','rel'],[['@P 지방 신사 연합'],8,0.2,0.6,0.2,0.4,'#7B4A2A','reg'],[['사회주의 연구회'],3,-0.9,-0.5,0.5,0,'#8E1B1B'],[['@R 화친파'],5,0.4,0.2,-0.3,-0.8,'#2E8B7A','nb']],
+  seasia:[[['왕실파'],26,0.2,0.85,-0.2,0.5,'#6B2D8F','ruler'],[['@E 청년 협회'],14,0.2,-0.3,0.4,0.8,'#2980B9'],[['이슬람 연합(사레캇)','불교 청년회'],14,0,0.8,0.5,0.6,'#1E8449','rel'],
+    [['인민당 혁명파'],10,-0.3,-0.3,0.5,0.6,'#C0392B'],[['@P 술탄국 연합','@P 왕공 연합'],8,0.2,0.7,0,0.4,'#7B4A2A','reg'],[['공산당'],4,-1,-0.3,0.6,0.2,'#B71C1C'],[['@R 보호령 수용파'],6,0.5,0.3,-0.3,-0.8,'#2E8B7A','nb']],
+  steppe:[[['칸 궁정파'],28,0.2,0.85,-0.2,0.5,'#6B2D8F','ruler'],[['자디드 개혁파'],16,0.3,-0.3,0.2,0.4,'#2980B9'],[['알라시 오르다(민족 자치파)'],14,0.1,0.3,0.4,0.9,'#27AE60'],
+    [['울라마 보수파'],12,0,0.95,0.3,0.4,'#1E8449','rel'],[['@P 씨족 연맹'],8,0,0.5,0.3,0.5,'#7B4A2A','reg'],[['@R 보호령 수용파'],6,0.4,0.4,-0.2,-0.8,'#2E8B7A','nb'],[['청년 투르크스탄'],5,-0.3,-0.2,0.6,0.8,'#C0392B']],
+  caucasus:[[['왕실파','귀족 연합'],24,0.3,0.7,-0.2,0.5,'#6B2D8F','ruler'],[['@E 사회민주당(멘셰비키)'],18,-0.6,-0.2,0.3,0.3,'#C0392B'],[['@E 혁명연맹'],14,-0.3,0.3,0.4,0.95,'#8E1B1B'],
+    [['@E 민족민주당'],10,0.3,0.5,0.3,0.8,'#2980B9'],[['@REL 수호회'],8,0,0.9,0.2,0.5,'#7F6A93','rel'],[['@R 친선파'],6,0.4,0.3,-0.2,-0.7,'#2E8B7A','nb'],[['@P 산악 씨족 연합'],6,0,0.5,0.3,0.5,'#7B4A2A','reg']],
+  africa:[[['대족장 회의','왕실 원로회'],28,0.2,0.85,-0.2,0.5,'#6B2D8F','ruler'],[['@E 민족협회(교육 엘리트)'],14,0.3,-0.2,0.4,0.8,'#2980B9'],[['@REL 연합'],10,0,0.8,0.2,0.2,'#7F6A93','rel'],
+    [['@P 부족 동맹'],12,0,0.5,0.4,0.6,'#F39C12','reg'],[['금·상아 교역상 길드'],10,0.8,0.1,-0.2,-0.2,'#D4AC0D'],[['연령 전사단'],8,0,0.6,0.6,0.9,'#5B6B2F'],[['@R 보호령 수용파'],6,0.5,0.3,-0.3,-0.8,'#2E8B7A','nb']],
+  latam:[[['보수당'],26,0.4,0.7,-0.2,0.4,'#1F3A93','ruler'],[['자유당'],22,0.5,-0.4,0,0.2,'#C0392B'],[['급진시민연합'],12,0.1,-0.3,0.5,0.4,'#E74C3C'],[['가우디요 군벌파'],10,0.3,0.8,0.5,0.6,'#566573'],
+    [['@REL 사회파','@RELP'],8,0,0.8,0.2,0.3,'#7F6A93','rel'],[['사회주의당','사회당'],6,-0.9,-0.4,0.6,-0.2,'#8E1B1B'],[['@P 연방주의자'],6,0,0.3,0.4,0.5,'#8E44AD','reg']],
+  northam:[[['공화당'],30,0.5,0.4,0,0.4,'#E74C3C','ruler'],[['민주당'],28,0,0.5,0.3,0.5,'#2E86C1'],[['인민당(포퓰리스트)'],10,-0.5,0.3,0.9,0.4,'#F39C12'],[['진보당'],8,0,-0.4,0.3,0.2,'#27AE60'],
+    [['사회당'],5,-0.9,-0.4,0.5,-0.2,'#8E1B1B'],[['금주당'],4,0,0.9,0.3,0.3,'#7F6A93','rel'],[['@P 자치 운동'],5,0,0.3,0.3,0.5,'#8E44AD','reg']],
+  oceania:[[['보수당','지주당'],28,0.5,0.6,-0.2,0.4,'#2E86C1','ruler'],[['자유당'],22,0.4,-0.3,0.1,0.2,'#D4A017'],[['노동당'],18,-0.6,-0.1,0.4,0.2,'#E74C3C'],[['@P 원주민 왕국파','@P 부족 연합'],10,-0.2,0.4,0.4,0.8,'#8E1B1B','reg'],[['농민 연합'],8,0.1,0.5,0.3,0.4,'#2E8B57']],
+};
+// ── 그 이전 시대 — 시대 틀에 지역 특유의 세력을 더한다 ──
+const ALT_FAC_OLD={
+  east:[[['환관파'],8,0,0.7,0.2,0.2,'#7D3C98'],[['과거 출신 사대부','사림파'],10,0.2,0.6,-0.2,0.5,'#1F618D'],[['외척 세력'],7,0.4,0.6,-0.3,0.3,'#A04000']],
+  steppe:[[['쿠릴타이 장로회'],10,0.1,0.6,0,0.6,'#7B4A2A'],[['대상(隊商) 상인파'],8,0.8,-0.1,-0.2,-0.3,'#D4AC0D'],[['@P 씨족 연합'],7,0,0.5,0.3,0.6,'#A04000','reg']],
+  mideast:[[['맘루크 군벌'],10,0.1,0.8,0.3,0.6,'#566573'],[['울라마 법학자회'],8,0,0.95,0.2,0.4,'#1E8449','rel'],[['대상 상인 길드'],7,0.8,0,-0.2,-0.3,'#D4AC0D']],
+  africaN:[[['맘루크 군벌','베르베르 부족 연합'],10,0.1,0.7,0.3,0.6,'#566573'],[['울라마 법학자회'],8,0,0.95,0.2,0.4,'#1E8449','rel'],[['사하라 대상 길드'],7,0.8,0,-0.2,-0.3,'#D4AC0D']],
+  persia:[[['디흐칸(지방 귀족)'],10,0.4,0.7,-0.2,0.5,'#A04000'],[['@REL'],8,0,0.95,0.2,0.4,'#1E8449','rel'],[['비단길 상인 길드'],7,0.8,0,-0.2,-0.3,'#D4AC0D']],
+  south:[[['라지푸트 무사단'],10,0.1,0.7,0.3,0.7,'#922B21'],[['바니아 상인 길드'],8,0.8,0.2,-0.2,-0.2,'#D4AC0D'],[['브라만 학당','@REL'],7,0,0.9,0,0.4,'#7F6A93','rel']],
+  seasia:[[['항구 상인 연합'],9,0.8,0,-0.2,-0.3,'#D4AC0D'],[['@REL'],8,0,0.9,0,0.3,'#7F6A93','rel'],[['내륙 왕공들'],8,0.3,0.7,0,0.5,'#7B4A2A']],
+  africa:[[['대족장 회의'],10,0.2,0.8,0,0.5,'#6B2D8F'],[['금·소금 교역상 길드'],8,0.8,0.1,-0.2,-0.2,'#D4AC0D'],[['연령 전사단'],8,0,0.6,0.6,0.9,'#5B6B2F']],
+  latam:[[['재규어·독수리 전사단'],10,0,0.7,0.5,0.9,'#5B6B2F'],[['태양 신관단'],9,0,0.95,0.1,0.5,'#D4AC0D','rel'],[['평민 경작자 회의(칼푸이)'],8,-0.6,0.3,0.6,0.3,'#2E8B57']],
+  northam:[[['씨족 어머니 회의'],10,-0.3,0.4,0.2,0.4,'#AF601A'],[['전사 결사'],9,0,0.6,0.6,0.9,'#5B6B2F'],[['모피 교역파'],7,0.7,0,-0.2,-0.5,'#D4AC0D']],
+  russia:[[['보야르 두마'],10,0.4,0.8,-0.3,0.5,'#922B21'],[['드루지나(친위대)'],8,0,0.7,0.4,0.8,'#5B6B2F'],[['베체 시민파'],8,-0.2,-0.2,0.6,0.3,'#2E86C1']],
+  nordic:[[['팅(민회) 자유농'],10,-0.2,0.2,0.6,0.4,'#2E8B57'],[['바이킹 원정단'],8,0,0.6,0.5,0.9,'#5B6B2F']],
+  westeu:[[['도시 코뮌파'],8,0.5,-0.3,0.4,0,'#1F6FB2'],[['수도원 개혁파'],7,0,0.9,0.1,0.2,'#7F6A93','rel']],
+  easteu:[[['슐라흐타(소귀족) 의회파'],10,0.3,0.6,0.3,0.6,'#922B21'],[['자유 코사크'],7,-0.2,0.3,0.7,0.6,'#5B6B2F']],
+  caucasus:[[['산악 씨족 연합'],9,0,0.6,0.4,0.6,'#7B4A2A'],[['아즈나우리(귀족)'],8,0.4,0.7,-0.2,0.5,'#922B21']],
+  oceania:[[['아리키(족장) 회의'],10,0.2,0.8,0,0.5,'#6B2D8F'],[['항해자 길드'],8,0.6,0,0,0,'#1F6FB2']],
+};
+// ── 사회주의 대체역사(트로츠키·부하린의 소련) — 일당 체제 안의 정파 ──
+const ALT_FAC_SOV=[[['@E 공산당 중앙위원회 다수파','당 중앙 노선'],34,-0.9,0.6,0.3,0.3,'#B71C1C','ruler'],[['좌익 반대파(영구혁명)','국제주의 분파'],14,-1,-0.2,0.6,-0.5,'#E74C3C'],
+  [['우익 반대파(시장사회주의)','협동조합 노선'],14,-0.4,0.2,0.1,0.2,'#E67E22'],[['노동자 반대파','평의회 공산주의'],8,-0.9,-0.6,0.7,0,'#8E1B1B'],[['민족공산주의 연합'],8,-0.6,0.5,0.4,0.8,'#7B241C'],
+  [['좌파 사회혁명당'],6,-0.7,-0.4,0.6,0.1,'#F39C12'],[['@P 자치 소비에트'],6,-0.5,0.2,0.4,0.6,'#8E44AD','reg'],[['개혁 공산주의(인간의 얼굴)'],8,-0.3,-0.6,0,-0.2,'#F1948A']];
+const ALT_EV_SOV=['5개년 계획이 발표되다','{P}에 거대한 수력발전소가 서다','당 대회에서 {F}이 서기장에 오르다','{R}과 군비 경쟁','우주 비행사가 궤도를 돌다','{P} 공장 노동자들이 파업하고 당이 협상에 나서다','계획 경제 개혁 논쟁','{F}, 비밀 연설로 전임자를 비판하다'];
+// 오늘 체제의 지역 기울기 — 이 지역들은 2026년에도 자유민주주의가 드물다
+const ALT_NOW_REGIME={mideast:0.6, persia:0.65, steppe:0.75, russia:0.6, africa:0.45, africaN:0.55, caucasus:0.35, seasia:0.4, latam:0.15, south:0.1, east:0.08, easteu:0.1};
+// 틀에서 정파 고르기 — 집권 하나 + 나머지 4~7개(가중 무작위, 지방·이웃·소수민족은 하나씩만)
+function _ahPickFac(R, pool){
+  const ruler=pool.find(f=>f[7]==='ruler')||pool[0], rest=pool.filter(f=>f!==ruler), out=[ruler], seen=new Set();
+  const want=Math.min(rest.length, 4+((R()*4)|0));
+  const bag=rest.map(f=>[f, f[1]*(0.4+R())]);
+  while(out.length<want+1 && bag.length){ let t=bag.reduce((a,x)=>a+x[1],0)*R(), k=0; for(;k<bag.length-1;k++){ t-=bag[k][1]; if(t<=0) break; }
+    const [[f]]=bag.splice(k,1); const role=f[7]; if(role && seen.has(role)) continue; if(role) seen.add(role); out.push(f); }
+  return out.map(f=>{ const nm=Array.isArray(f[0])? f[0][(R()*f[0].length)|0] : f[0]; return [nm].concat(f.slice(1)); });
+}
+// 1차 민족들의 정치 지형 — 땅의 중심으로 가르면 애매한 곳만 적는다
+Object.entries({dac:'easteu', frk:'westeu', gal:'westeu', brit:'westeu', goth:'westeu', lomb:'westeu', byz:'easteu', per:'persia', kip:'steppe', goguryeo:'east', balhae:'east', khitan:'steppe', xixia:'steppe',
+  novg:'russia', plt:'easteu', magyar:'easteu', andal:'africaN', arag:'westeu', hansa:'nordic', chola:'south', burg:'westeu'}).forEach(([id,r])=>{ const P=ALT_PEOPLES.find(p=>p.id===id); if(P && !P.reg) P.reg=r; });
+// 지역 사건 — 오늘·근대 연대기에 섞는다
+const ALT_EV_REG={
+  westeu:['단일 통화 동맹에 들어가다','{P}에서 노란 조끼 시위','{P} 분리 독립 국민투표'], nordic:['북해 유전 수익으로 국부펀드를 세우다','{P}에서 총파업 끝에 노사 대타협'],
+  easteu:['{R}의 영향권에서 벗어나는 국민투표','{P}에서 반부패 촛불 시위','{P} 소수민족 언어법 논쟁'], russia:['{P} 가스관 폭발','올리가르히 재판','{R}과 가스 가격 분쟁','{P}에서 연금 개혁 반대 시위'],
+  mideast:['유가 폭락','{P}에서 쿠데타 미수','{R}과 물 분쟁','{P}에서 광장 시위가 정부를 무너뜨리다'], africaN:['{P}의 사막화','빵 폭동','봄 혁명'],
+  persia:['핵 협상 결렬','{P}에서 청년 시위','혁명수비대가 경제를 틀어쥐다'], south:['{P}에서 몬순 대홍수','언어 분쟁으로 {P} 분리 운동','녹색 혁명'],
+  east:['{P}에 반도체 공장이 서다','저출산 위기','{R}과 섬 영유권 분쟁'], seasia:['{P}에서 화산 폭발','쓰나미','{P} 군부 쿠데타'],
+  steppe:['{P} 우라늄 광산 개발','{R}과 국경 협정','종신 대통령이 물러나다'], caucasus:['{R}과 휴전선 충돌','{P} 분리주의 위기','장미 혁명'],
+  africa:['{P}에서 유전 발견','군부 쿠데타 미수','{R}과 국경 분쟁','{P}의 가뭄과 기근'], latam:['초인플레이션','{P}에서 원주민 대행진','{R}과 국경 분쟁','군정이 끝나다'],
+  northam:['{P} 셰일 붐','{P}에서 주 독립 국민투표'], oceania:['{P} 대산불','원주민 토지 반환 협정'],
+};
+// 새 민족의 지역별 음절·이름 문화권·종교
+Object.assign(ALT_SYL, {afr:['마','쿠','지','바','은데','로','투','카','가','와','노','시','음베','은','고','레','사','타','엔','룰'],
+  amer:['테','코','틀라','파','치','와','유','카','마','나','티','케','숄','핀','토','라','쿠','오','아']});
+const ALT_INV={
+  westeu:{flav:'west', cult:['frk','celt','fr','es','la'], rel:['christian','christian','pagan']}, nordic:{flav:'west', cult:['nord','frk'], rel:['christian','pagan']},
+  easteu:{flav:'slav', cult:['sl','dac','hu','gr'], rel:['christian','orthodox','pagan']}, russia:{flav:'slav', cult:['ru','sl'], rel:['orthodox','orthodox','pagan']},
+  steppe:{flav:'steppe', cult:['mn','tk','fa'], rel:['pagan','islam','buddhist']}, caucasus:{flav:'south', cult:['ka','hy','tk'], rel:['orthodox','christian','islam']},
+  east:{flav:'east', cult:['ko','zh','mn','ja','bo'], rel:['buddhist','buddhist','pagan']}, seasia:{flav:'south', cult:['vi','km','jv'], rel:['buddhist','hindu','islam']},
+  south:{flav:'south', cult:['in','fa'], rel:['hindu','buddhist','islam','sikh']}, persia:{flav:'south', cult:['fa','tk'], rel:['zoro','islam','islam']},
+  mideast:{flav:'south', cult:['ar','fa','tk'], rel:['islam','islam','zoro']}, africaN:{flav:'south', cult:['ar','am'], rel:['islam','christian']},
+  africa:{flav:'afr', cult:['bantu','wafr','am'], rel:['pagan','christian','islam']}, latam:{flav:'amer', cult:['nah','qu','es','pt'], rel:['pagan','pagan','christian']},
+  northam:{flav:'amer', cult:['iro','en'], rel:['pagan','christian']}, oceania:{flav:'west', cult:['mi','en'], rel:['pagan','christian']},
+};
+// 종교 이름이 붙은 정파 — 이 민족의 종교와 다르면 그 종교의 정당 이름으로(이교도 갈리아에 '개신교 인민당'이 없게)
+const ALT_FAITH={christian:/가톨릭|개신교|기독|선교회|금주/, orthodox:/정교회/, islam:/이슬람|무슬림|울라마|칼리프|살라피|형제단|사레캇/, buddhist:/불교|승원|공명당|정토/, hindu:/힌두|브라만/, sikh:/시크|칼사|아칼리/, zoro:/배화교|마고스/};
+function _ahFaithOK(name, rel){ for(const [k,rx] of Object.entries(ALT_FAITH)){ if(!rx.test(name)) continue; if(k===rel || (k==='christian' && rel==='orthodox') || (k==='orthodox' && rel==='christian')) continue; return false; } return true; }
+// ── 공산당·노조 정당·아나키스트·해적당 — 실제로 의회나 거리에 있던 세력 ──
+// 공산당: 프랑스·포르투갈·그리스·일본·네팔·인도·남아공·칠레처럼 의회에 앉는 나라가 많다(한국처럼 금지된 곳은 예외)
+// 노조 정당: 영국 노동대표위원회(1900), 브라질 노동자당, 폴란드 연대노조. 아나키스트: 1870~1930년대 에스파냐·러시아·아르헨티나·일본
+// 해적당: 2006년 스웨덴에서 시작해 체코·아이슬란드·독일 의회까지. 조건 'y1918'은 그 해 이후에만 나온다
+{ const add=(T,r,arr)=>{ if(T[r]) T[r].push(...arr); };
+  const CP=(w)=>[['@E 공산당','공산당','@E 공산당(마르크스-레닌주의)'],w,-0.95,-0.2,0.4,0.1,'#B71C1C'];
+  const PIR=(w)=>[['해적당','@E 해적당'],w,0.1,-0.75,0.35,-0.4,'#3B2A63'];
+  add(ALT_FAC_NOW,'westeu',[CP(5)]); add(ALT_FAC_NOW,'nordic',[CP(2), PIR(3)]); add(ALT_FAC_NOW,'easteu',[CP(4), PIR(4)]);
+  add(ALT_FAC_NOW,'africaN',[[['@E 공산당','진보사회주의당'],4,-0.9,-0.3,0.3,0.1,'#B71C1C']]); add(ALT_FAC_NOW,'seasia',[CP(3)]); add(ALT_FAC_NOW,'caucasus',[CP(5)]);
+  add(ALT_FAC_NOW,'africa',[CP(4)]); add(ALT_FAC_NOW,'latam',[CP(6), [['노동자 중앙 연맹 정당','노조 연대당'],4,-0.6,0,0.5,0.2,'#E74C3C']]);
+  add(ALT_FAC_NOW,'northam',[[['공산당','사회주의 해방당'],1.5,-1,-0.4,0.5,-0.2,'#B71C1C'], PIR(1.5)]); add(ALT_FAC_NOW,'oceania',[[['공산당','사회주의 동맹'],1.5,-1,-0.4,0.5,-0.2,'#B71C1C'], PIR(1.5)]);
+  add(ALT_FAC_NOW,'east',[PIR(2)]); add(ALT_FAC_NOW,'westeu',[[['노동조합 연합 명부'],2,-0.6,0,0.4,0.1,'#E74C3C']]);
+  const CPm=[['@E 공산당','공산당'],6,-1,0,0.6,-0.1,'#B71C1C',null,'y1918'], AN=(w,nm)=>[nm||['무정부주의 연맹','아나키스트 연맹'],w,-1,-0.9,0.9,-0.4,'#111111'];
+  const LRC=(w,nm)=>[nm||['노동대표위원회','노동조합 회의'],w,-0.5,0,0.35,0.1,'#E74C3C'];
+  add(ALT_FAC_MOD,'westeu',[CPm, LRC(7)]); add(ALT_FAC_MOD,'nordic',[CPm, AN(2,['청년 사회주의자(아나키스트)'])]); add(ALT_FAC_MOD,'easteu',[CPm, AN(3)]);
+  add(ALT_FAC_MOD,'russia',[AN(5,['아나키스트 연맹','흑기 동맹'])]); add(ALT_FAC_MOD,'east',[CPm, AN(3,['무정부주의 연맹','흑도회'])]); add(ALT_FAC_MOD,'latam',[CPm, AN(5,['무정부 노조 연맹','지역 노동자 연맹(아나키스트)'])]);
+  add(ALT_FAC_MOD,'caucasus',[CPm]); add(ALT_FAC_MOD,'northam',[CPm, LRC(4,['노동당(노조)','농민노동당']), AN(2,['세계산업노동자(IWW)'])]); add(ALT_FAC_MOD,'oceania',[CPm, AN(2)]);
+  add(ALT_FAC_MOD,'mideast',[CPm]); add(ALT_FAC_MOD,'persia',[CPm]); add(ALT_FAC_MOD,'africa',[LRC(4,['철도 노동자 연맹','부두 노조 연합'])]); add(ALT_FAC_MOD,'south',[LRC(4,['전국 노동조합 회의'])]);
+}
+
+// ════════ 시나리오 세트 — 추축국이 이긴 세계(1962) · 동맹국이 이긴 세계(1936) · 중화인민공화국 · 한국 고대·중세 ════════
+// 한 시나리오 = 묶음표(국토) + 시나리오(인구·특성·시대 장치) + 프리셋(제도·정파). HSET이 짧은 명세에서 셋을 한꺼번에 짓는다.
+// 대체역사 둘은 Hearts of Iron IV 모드(The New Order, Thousand Week Reich, Kaiserreich)가 다룬 '만약'에서 분위기만 빌렸고,
+// 인물·정파·사건은 이 판에 맞게 새로 짰다. 실제 역사 시나리오(고구려~조선, 중화인민공화국)는 실제 기록을 따른다.
+// 국토 코드: ISO 1급 행정구역, '*나라'(통째), 'XX-*'(앞글자), 'rg:w:나라:상위지역', 'nm:w2:KOR:경주시'(이름), '-코드'(빼기)
+const HIST_SET_PRESETS={};
+const HIST_SETS={axis:'🌑 추축국이 이긴 세계 (1962)', central:'⚔ 동맹국이 이긴 세계 (1936)'};
+function HSET(o){
+  const fy=y=>y<0? `기원전 ${-y}년` : `${y}년`;
+  const g={id:o.id, label:o.glabel||`${o.name} (${fy(o.year)})`, cc:o.lands, note:o.note||''};
+  if(o.from){ g.from=o.from; g.join=o.join||{}; } else g.u=o.units.map(u=>[u[0],u[1]]);
+  HIST_GROUPS.push(g);
+  const pop=Object.assign({}, o.pop||{}); if(o.units) o.units.forEach(u=>{ if(u[2]!=null) pop[u[0]]=u[2]; });
+  const E=ALT_ERAS[o.era||'modern'], L=(o.con && o.con.lowerSeats) || o.seats || 200, tot=o.parties.reduce((a,p)=>a+p[1],0);
+  const seed=o.parties.map(([nm,sh,col,e,gg,p,n,x])=>[nm,sh,col,e,gg,p,n,Object.assign({seats:Math.round(sh/tot*L), since:10, org:0.5}, x||{})]);
+  HIST_SET_PRESETS[o.id]={cc:o.cc, country:o.name.replace(/\(.*?\)/g,'').trim(), year:o.year, title:o.title, scenario:true, names:o.names, nameCulture:o.culture, regime:o.regime, media:o.media??E.media, fair:o.fair??E.fair,
+    structU:o.structU||0, form:o.form, regions:o.regions || (o.units? o.units.length : 10), partyAge:o.partyAge??20, resource:o.resource??0.06,
+    moment:Object.assign({nextElection:24, gov:o.parties[0][0], govYears:3, g:E.era.growth, u:E.era.unemp, i:E.era.infl, approval:0.45}, o.moment||{}),
+    con:Object.assign({}, E.con, o.con||{}, {lowerSeats:L}), era:Object.assign({}, E.era, o.eraX||{}), desc:o.desc, seed, set:o.set};
+  if(o.minority) HIST_SET_PRESETS[o.id].minority=o.minority;   // 소수 집단과 지역 정서(10-camps.js, 10-xeno.js)
+  const foreign=(o.foreign||[]).map(([base,name,power,rel,flags,regime])=>{ const f={base, name, power, rel, rel0:rel, regime:regime||'AUTH'}; for(const k of String(flags||'').split(/\s+/)) if(k) f[k]=true; return f; });
+  const fx={intro:o.intro||`${fy(o.year)}, ${o.title}`, homeBase:o.home, foreign, chron:o.chron||[], news:o.news||[]};
+  if(o.king) fx.king=o.king; if(o.monarchVacant) fx.monarchVacant=true; if(o.estate) fx.estate=o.estate; if(o.leaders) fx.leaders=o.leaders;
+  HIST_SCEN.push({id:o.id, label:o.label, name:o.name, level:{key:'w:'+o.home, id:'h:'+o.id}, preset:o.id, desc:o.short||o.desc, pop, popK:o.popK, traits:o.traits, fx, set:o.set});
+}
+Object.assign(PRESET_HIST_CC, {GRR:['대독일국','✠'], RKU:['제국판무관부 우크라이나','🌾'], RUW:['러시아 국가(옴스크)','❄'], ITE:['이탈리아 제국','🏟'], JPA:['대일본제국(1962)','⛩'], NAN:['중화민국(남경)','🏮'],
+  FRS:['프랑스국','⚜'], GBN:['영국(1962)','☂'], USX:['미국(1962)','🗽'],
+  DKR:['독일 제국(1936)','🪖'], COF:['프랑스 코뮌','🚩'], UOB:['브리튼 연방','🔨'], KPL:['폴란드 왕국','🦢'], UKH:['우크라이나국','🌻'], RRP:['러시아 공화국(1936)','🐻'],
+  AUX:['오스트리아 제국(1936)','🎻'], OTX:['오스만 제국(1936)','🌙'], USK:['미국(1936)','⭐'],
+  GOG:['고구려','🏯'], BAE:['백제','🪷'], SIL:['신라','👑'], USL:['통일신라','🛕'], JOS:['조선','🖌'], CN:['중국','🇨🇳']});
+for(const k in PRESET_HIST_CC) PRESET_CC_NAME[k]=PRESET_HIST_CC[k][0];
+PRESET_CC_NAME.CN='중국';
+PRESET_AREAS.find(a=>a.id==='asia').cc.push('CN');
+PRESET_AREAS.find(a=>a.id==='hist').cc.unshift('GOG','BAE','SIL','USL','JOS');
+PRESET_AREAS.push({id:'axis', name:HIST_SETS.axis, cc:['GRR','RKU','RUW','ITE','JPA','NAN','FRS','GBN','USX']});
+PRESET_AREAS.push({id:'central', name:HIST_SETS.central, cc:['DKR','COF','UOB','KPL','UKH','RRP','AUX','OTX','USK']});
+
+// ── 공용 국토 ──
+const _US12=[['뉴잉글랜드',['US-ME','US-NH','US-VT','US-MA','US-RI','US-CT']],['뉴욕',['US-NY']],['중부 대서양',['US-NJ','US-PA','US-DE','US-MD','US-DC']],
+  ['오대호',['US-OH','US-MI','US-IN','US-IL','US-WI']],['평원',['US-MN','US-IA','US-MO','US-ND','US-SD','US-NE','US-KS']],['남부 대서양',['US-VA','US-WV','US-NC','US-SC','US-GA']],
+  ['플로리다',['US-FL']],['딥사우스',['US-KY','US-TN','US-AL','US-MS','US-AR','US-LA']],['텍사스',['US-TX','US-OK']],['산악',['US-MT','US-ID','US-WY','US-CO','US-NM','US-AZ','US-UT','US-NV']],
+  ['캘리포니아',['US-CA']],['태평양 북서부',['US-WA','US-OR','US-AK','US-HI']]];
+const _GB8=[['런던',['rg:w:GBR:Greater London']],['남동부',['rg:w:GBR:South East','rg:w:GBR:East']],['남서부',['rg:w:GBR:South West']],['미들랜즈',['rg:w:GBR:West Midlands','rg:w:GBR:East Midlands']],
+  ['북잉글랜드',['rg:w:GBR:North West','rg:w:GBR:North East','rg:w:GBR:Yorkshire and the Humber']],['웨일스',['rg:w:GBR:West Wales and the Valleys','rg:w:GBR:East Wales']],
+  ['스코틀랜드',['rg:w:GBR:Eastern','rg:w:GBR:South Western','rg:w:GBR:Highlands and Islands','rg:w:GBR:North Eastern']],['북아일랜드',['rg:w:GBR:Northern Ireland']]];
+const _FR=x=>[['파리',['rg:w:FRA:Île-de-France']],['북부',['rg:w:FRA:Hauts-de-France']],['동부',['rg:w:FRA:Grand Est'].concat(x||[])],['노르망디',['rg:w:FRA:Normandie']],['브르타뉴',['rg:w:FRA:Bretagne']],
+  ['루아르',['rg:w:FRA:Pays de la Loire','rg:w:FRA:Centre-Val de Loire']],['부르고뉴',['rg:w:FRA:Bourgogne-Franche-Comté']],['리옹과 알프',['rg:w:FRA:Auvergne-Rhône-Alpes']],
+  ['아키텐',['rg:w:FRA:Nouvelle-Aquitaine']],['랑그도크',['rg:w:FRA:Occitanie']],['프로방스',['rg:w:FRA:Provence-Alpes-Côte-d\'Azur'].concat(x||[])],['코르시카',['rg:w:FRA:Corse']]];
+const _UA=[['키예프',['UA-30','UA-32']],['볼히니아',['UA-07','UA-56','UA-18']],['갈리치아',['UA-46','UA-26','UA-61','UA-21','UA-77']],['포돌리아',['UA-05','UA-68']],['체르니히우',['UA-74','UA-59']],
+  ['폴타바',['UA-53','UA-71','UA-35']],['하르키우',['UA-63']],['돈바스',['UA-14','UA-09']],['드니프로',['UA-12','UA-23']],['노보로시야',['UA-51','UA-48','UA-65']],['크림',['UA-43','UA-40']]];
+const _DE16=[['베를린',['DE-BE']],['브란덴부르크',['DE-BB']],['동프로이센',['PL-WN']],['서프로이센',['PL-PM','PL-KP']],['포젠',['PL-WP']],['슐레지엔',['PL-DS','PL-OP','PL-SL']],['포메른',['PL-ZP','DE-MV','PL-LB']],
+  ['작센',['DE-SN','DE-ST','DE-TH']],['하노버',['DE-NI','DE-HB']],['슐레스비히홀슈타인',['DE-SH','DE-HH']],['라인베스트팔렌',['DE-NW']],['헤센',['DE-HE']],['라인팔츠',['DE-RP','DE-SL','*LUX']],
+  ['엘자스로트링겐',['FR-67','FR-68','FR-57']],['뷔르템베르크바덴',['DE-BW']],['바이에른',['DE-BY']]];
+
+// ════════════════════ 🌑 추축국이 이긴 세계 (1962) ════════════════════
+// 갈림길: 1941년 가을 모스크바가 함락되고, 1942년 영국이 강화를 맺고, 1944년 미국이 대서양 너머의 유럽에서 손을 뗐다.
+// 1962년, 셋으로 갈라진 냉전 — 베를린, 도쿄, 워싱턴. 승자의 나라들은 이겼기 때문에 썩어 간다
+HSET({id:'axis_reich1962', set:'axis', cc:'GRR', home:'DEU', lands:['DEU','AUT','CZE','POL','LUX','FRA'], year:1962, title:'총통 사후', name:'대독일국',
+  label:'✠ 대독일국 — 1962년 총통 사후', era:'modern', form:'PRES', regime:'ONE', names:{imp:0.5, soviet:0.5}, culture:'de', media:12, fair:0.15, partyAge:40, structU:2,
+  units:_DE16.concat([['오스트마르크',['*AUT']],['보헤미아모라비아 보호령',['*CZE']],['바르테란트 동부',['PL-LD']]]),
+  popK:1.0, pop:{'포젠':3.2, '서프로이센':3.6, '바르테란트 동부':1.9, '보헤미아모라비아 보호령':9.5},
+  traits:{'*':{urban:0.62, wealth:1.0, ind:'tech'}, '베를린':{urban:0.95, wealth:1.3, ind:'gov'}, '라인베스트팔렌':{urban:0.8, ind:'mine'}, '슐레지엔':{ind:'mine'}, '포젠':{urban:0.3, wealth:0.75, ind:'farm'}, '동프로이센':{urban:0.25, wealth:0.7, ind:'farm'}, '바르테란트 동부':{urban:0.35, wealth:0.6}, '보헤미아모라비아 보호령':{urban:0.5, wealth:0.75}},
+  con:{fundLaw:'private', method:'PR', lowerSeats:300, threshold:0, term:4, senate:'APPOINTED', senSeats:80, senPower:0.6, presTerm:7},
+  eraX:{economy:120, growth:1.2, unemp:3, infl:6, gini:0.42, polz:62, stability:34, corruption:58, urban:62, media:12, dem:6, mil:72, regionalism:0.35, tax:0.24, welfare:0.06, debt:0.9, trust:0.3, tribalism:0.85, radical:0.6, polInterest:0.5},
+  moment:{nextElection:18, govYears:0.1, g:1.2, u:3, i:6, approval:0.4, coal:['국방군 보수파']},
+  estate:{mode:'colony', colony:true, names:['성직자','당 귀족','제국 시민','민족 동포','보호민(무권)'], modeLabel:'제국 시민권(보호민 무권)', share:{'*':0, '보헤미아모라비아 보호령':0.6, '포젠':0.35, '바르테란트 동부':0.6, '서프로이센':0.25, '슐레지엔':0.12}},
+  parties:[['제국 지도부 관료파',0.30,'#7A1F1F',0.3,0.6,-0.3,0.6,{since:40, org:0.85, disc:0.8, turf:['베를린','브란덴부르크']}],
+    ['친위대 국가파',0.18,'#111111',0.1,1.0,0.3,1.0,{since:30, org:0.9, disc:0.9, turf:['포젠','바르테란트 동부','보헤미아모라비아 보호령']}],
+    ['국방군 보수파',0.16,'#4E5B31',0.5,0.7,-0.4,0.7,{since:30, org:0.7, turf:['동프로이센','포메른','브란덴부르크']}],
+    ['기술관료 개혁파',0.14,'#1F6FB2',0.5,0.2,-0.3,0.5,{since:15, org:0.55, turf:['라인베스트팔렌','작센','베를린']}],
+    ['노동전선 민중파',0.12,'#C0392B',-0.5,0.7,0.6,0.8,{since:28, org:0.7, turf:['라인베스트팔렌','슐레지엔','작센']}],
+    ['남부 가톨릭 보수',0.06,'#7F6A93',0.2,0.6,-0.1,0.3,{since:40, org:0.45, turf:['바이에른','오스트마르크','뷔르템베르크바덴']}],
+    ['지하 저항(양심의 모임)',0.02,'#E6E6E6',0,-0.8,0.5,-0.6,{since:20, org:0.25, turf:['베를린','바이에른']}],
+    ['체코 민족 지하',0.02,'#2E86C1',-0.2,-0.2,0.7,-0.9,{since:23, org:0.3, turf:['보헤미아모라비아 보호령']}]],
+  foreign:[['ITA','이탈리아 제국',0.45,0.5,'ally'],['FRA','프랑스국',0.3,0.45,''],['CHE','스위스 연방',0.12,-0.1,'','LIBDEM'],['DNK','덴마크 왕국(보호국)',0.08,0.4,''],['NLD','제국판무관부 네덜란드',0.12,0.5,''],
+    ['BEL','제국판무관부 벨기에',0.1,0.45,''],['POL','폴란드 총독부',0.15,0.2,''],['HUN','헝가리 왕국',0.18,0.35,'ally'],['SVK','슬로바키아국',0.06,0.5,''],['LTU','제국판무관부 오스틀란트',0.14,0.45,''],['SWE','스웨덴 왕국',0.2,0.0,'','FLAWED']],
+  chron:['1941년, 갈림길: 10월 모스크바가 함락된다. 이듬해 볼가 강까지 밀린 소련이 우랄 동쪽으로 물러난다','1942년, 영국이 강화를 맺는다. 대서양은 조용해지고 미국은 고립주의로 돌아선다',
+    '1948년, 베를린에서 승전 박람회. 제국의 수도를 새로 짓는 공사가 시작된다','1955년, 동방 정착 사업이 빚더미에 앉는다. 마르크가 흔들리고 공장 노동자의 실질 임금이 줄어든다','1959년, 우랄 너머 전쟁이 다시 불붙는다. 징집 연령이 내려간다',
+    '1962년, 총통이 죽었다. 후계를 정한 문서는 없다'],
+  news:[[5,'sev3','<b>1962년, 베를린.</b> 총통의 장례 행렬이 개선문 아래를 지난다. 관 뒤를 걷는 다섯 사람의 순서를 두고 벌써 소문이 돈다'],
+    [3,'norm','<b>당 총국</b>은 "총통의 뜻을 잇는 집단 지도"를 말하고, <b>친위대</b>는 동방의 질서를, <b>국방군</b>은 우랄 전선을, <b>기술관료</b>는 빚을 말한다'],
+    [3,'norm','<b>노동전선</b> 공장 위원회들이 임금 동결에 항의하는 집회를 연다. 파업이라는 말은 아무도 쓰지 않는다']],
+  desc:'1962년, 총통이 후계자 없이 죽는다. 당 지도부, 친위대, 국방군, 기술관료, 노동전선이 제국 의회와 당 대회에서 자리를 다툰다. 보호령과 동방 병합지의 주민 다수는 제국 시민권이 없다. 승리 20년, 제국은 동방 정착의 빚과 우랄 너머의 끝나지 않는 전쟁을 진다',
+  short:'19개 대관구 · 일당 체제 다섯 분파 · 보호민 무권 · 총통 사후 후계 위기'});
+
+HSET({id:'axis_rku1962', set:'axis', cc:'RKU', home:'UKR', lands:['UKR'], year:1962, title:'파르티잔의 겨울', name:'제국판무관부 우크라이나',
+  label:'🌾 제국판무관부 우크라이나 — 1962년 파르티잔의 겨울', era:'modern', form:'PRES', regime:'MIL', names:{imp:0.6, soviet:0.4}, culture:'sl', media:6, fair:0.1, partyAge:15,
+  units:_UA, popK:0.62, traits:{'*':{urban:0.3, wealth:0.45, ind:'farm'}, '돈바스':{urban:0.5, ind:'mine'}, '키예프':{urban:0.5, wealth:0.6, ind:'gov'}, '크림':{urban:0.35, wealth:0.7}},
+  con:{fundLaw:'private', method:'PR', lowerSeats:150, threshold:0, term:5, senate:'APPOINTED', senSeats:40, senPower:0.8},
+  eraX:{economy:45, growth:-0.5, unemp:9, infl:12, gini:0.55, polz:70, stability:22, corruption:70, urban:30, media:6, dem:3, mil:90, regionalism:0.6, tax:0.3, welfare:0.01, debt:0.4, trust:0.15, tribalism:0.8, radical:0.75, polInterest:0.55},
+  moment:{nextElection:30, govYears:9, g:-0.5, u:9, i:12, approval:0.2},
+  estate:{mode:'colony', colony:true, names:['성직자','독일 행정관','정착민','협력 지방민','피점령민(무권)'], modeLabel:'점령 신분(피점령민 무권)', share:{'*':0.78, '크림':0.5}},
+  parties:[['판무관부 행정',0.28,'#111111',0.4,1.0,-0.3,0.9,{since:20, org:0.8, disc:0.85, turf:['키예프','크림']}],
+    ['정착민 연합',0.14,'#4E5B31',0.3,0.9,0.2,1.0,{since:15, org:0.65, turf:['크림','노보로시야']}],
+    ['협력 지방 자치회',0.14,'#B9770E',0.2,0.6,-0.1,0.2,{since:18, org:0.45, turf:['폴타바','포돌리아']}],
+    ['우크라이나 민족주의 지하',0.18,'#F1C40F',0,0.6,0.8,1.0,{since:30, org:0.5, turf:['갈리치아','볼히니아']}],
+    ['소련 파르티잔',0.16,'#B71C1C',-0.9,0.4,0.9,-0.2,{since:21, org:0.55, turf:['체르니히우','돈바스','하르키우']}],
+    ['정교회 신도회',0.06,'#7F6A93',0,0.6,0.1,0.4,{since:20, org:0.35}],
+    ['흑해 아나키스트',0.04,'#333333',-1,-0.9,0.9,-0.5,{since:8, org:0.2, turf:['노보로시야','드니프로']}]],
+  foreign:[['POL','폴란드 총독부',0.15,0.3,''],['BLR','제국판무관부 오스틀란트',0.14,0.4,''],['RUS','제국판무관부 모스코비엔',0.3,0.1,'rival'],['ROU','루마니아 왕국',0.2,0.25,'ally'],['HUN','헝가리 왕국',0.18,0.3,''],['SVK','슬로바키아국',0.06,0.3,''],['MDA','루마니아령 트란스니스트리아',0.05,0.2,'']],
+  chron:['1941년, 갈림길: 키예프 포위전 뒤 우크라이나 전역이 점령된다','1943년, 판무관부가 선다. 곡물 징발 할당이 마을마다 내려온다','1949년, 크림 반도에 정착민 도시 계획이 발표된다',
+    '1954년, 볼히니아 숲에서 민족주의 유격대와 소련 파르티잔이 서로 싸우다 판무관부 수비대를 함께 친다','1962년, 베를린의 총통 사망 소식. 판무관 사무실의 불이 밤새 꺼지지 않는다'],
+  news:[[5,'sev3','<b>1962년 1월, 키예프.</b> 곡물 열차가 체르니히우 숲에서 또 탈선했다. 판무관부는 인질 마을 셋을 지정했다'],
+    [3,'norm','베를린의 후계 다툼이 길어지면 판무관부의 예산도, 수비대도 줄어든다. <b>정착민 연합</b>은 자체 민병대를 요구한다']],
+  desc:'1962년 겨울. 판무관부가 다스리는 우크라이나는 곡창이자 전쟁터다. 주민 대부분은 피점령민으로 권리가 없고, 숲에서는 민족주의 유격대와 소련 파르티잔이 각자의 깃발로 싸운다. 정착민들은 베를린보다 자기 총을 믿는다',
+  short:'11개 관구 · 군정 · 피점령민 무권 · 두 개의 지하 저항'});
+
+HSET({id:'axis_omsk1962', set:'axis', cc:'RUW', home:'RUS', lands:['RUS'], year:1962, title:'우랄 너머', name:'러시아 국가',
+  label:'❄ 러시아 국가(옴스크) — 1962년 우랄 너머', era:'modern', form:'PRES', regime:'MIL', names:{soviet:0.7, imp:0.3}, culture:'ru', media:15, fair:0.2, partyAge:20,
+  units:[['옴스크',['RU-OMS']],['노보시비르스크',['RU-NVS','RU-TOM']],['쿠즈바스',['RU-KEM','RU-AL','RU-ALT','RU-KK']],['크라스노야르스크',['RU-KYA','RU-TY']],['이르쿠츠크',['RU-IRK','RU-BU','RU-ZAB']],
+    ['예카테린부르크',['RU-SVE']],['첼랴빈스크',['RU-CHE','RU-KGN']],['튜멘',['RU-TYU','RU-KHM','RU-YAN']],['바시키르',['RU-BA','RU-ORE']],['페름',['RU-PER','RU-UD']]],
+  popK:0.55, traits:{'*':{urban:0.45, wealth:0.55, ind:'mine'}, '노보시비르스크':{urban:0.6, ind:'tech'}, '예카테린부르크':{urban:0.65, ind:'tech'}, '첼랴빈스크':{urban:0.6, ind:'tech'}, '옴스크':{ind:'gov', urban:0.55}},
+  con:{fundLaw:'private', method:'PR', lowerSeats:200, threshold:0, term:4, senate:'APPOINTED', senSeats:60, senPower:0.7, presTerm:7},
+  eraX:{economy:40, growth:2.0, unemp:6, infl:15, gini:0.4, polz:65, stability:28, corruption:62, urban:45, media:15, dem:8, mil:88, regionalism:0.6, tax:0.25, welfare:0.04, debt:0.3, trust:0.25, tribalism:0.75, radical:0.7, polInterest:0.6},
+  moment:{nextElection:20, govYears:4, g:2, u:6, i:15, approval:0.35},
+  parties:[['군정 장군회의',0.26,'#4E5B31',0.2,0.9,0.1,0.9,{since:20, org:0.8, disc:0.75, turf:['옴스크','예카테린부르크']}],
+    ['소련 공산당 잔당(서기장파)',0.22,'#B71C1C',-0.9,0.7,0.2,0.5,{since:60, org:0.75, turf:['노보시비르스크','첼랴빈스크','쿠즈바스']}],
+    ['재정복 민족동맹',0.16,'#2C3E50',0.3,0.9,0.7,1.0,{since:15, org:0.55, turf:['페름','첼랴빈스크']}],
+    ['시베리아 지역주의',0.12,'#16A085',0.1,0.1,0.4,-0.6,{since:10, org:0.4, turf:['이르쿠츠크','크라스노야르스크']}],
+    ['개혁 사회주의',0.1,'#E67E22',-0.5,-0.4,0.3,0.2,{since:8, org:0.35, turf:['노보시비르스크']}],
+    ['바시키르·타타르 자치파',0.07,'#1E8449',0,0.5,0.4,-0.7,{since:12, org:0.4, turf:['바시키르']}],
+    ['정교 재건회',0.05,'#7F6A93',0.2,0.8,0.1,0.6,{since:10, org:0.3}],
+    ['우랄 아나키스트 연맹',0.02,'#333333',-1,-0.9,0.9,-0.5,{since:5, org:0.2, turf:['예카테린부르크']}]],
+  foreign:[['KAZ','카자흐 군벌들',0.15,-0.1,''],['MNG','몽골(만몽 보호국)',0.15,-0.3,''],['CHN','만주국과 화북',0.35,-0.5,'rival'],['UKR','제국판무관부 모스코비엔',0.6,-0.7,'rival']],
+  chron:['1941년, 갈림길: 모스크바 함락. 정부가 쿠이비셰프로, 다시 스베르들롭스크로 옮긴다','1943년, 아르한겔스크에서 아스트라한까지 휴전선이 그어진다','1947년, 서기장이 죽고 장군들이 옴스크에서 비상위원회를 세운다',
+    '1953년, 쿠즈바스 탄광의 대파업. 군정이 노조 대표를 장관에 앉혀 수습한다','1959년, 우랄 전선이 다시 타오른다'],
+  news:[[5,'sev3','<b>1962년, 옴스크.</b> 베를린의 총통 사망 소식에 장군회의가 밤샘 회의를 연다. 지금 서쪽으로 치면 우랄을 넘을 수 있을까'],
+    [3,'norm','<b>공산당 잔당</b>은 혁명의 정통을, <b>재정복 민족동맹</b>은 모스크바 탈환을, <b>시베리아 지역주의</b>는 "서쪽 일에서 손을 떼자"를 외친다']],
+  desc:'1962년. 우랄 동쪽으로 밀려난 러시아는 옴스크의 장군회의가 다스린다. 공산당 잔당은 여전히 공장 지대를 쥐고 있고, 재정복을 꿈꾸는 민족주의자와 서쪽을 잊자는 시베리아 지역주의자가 갈라선다. 총통의 죽음은 기회일까, 함정일까',
+  short:'10개 주 · 군정 · 공산당 잔당 대 재정복파 대 지역주의'});
+
+HSET({id:'axis_italy1962', set:'axis', cc:'ITE', home:'ITA', lands:['ITA','ALB','FRA','HRV','MNE','LBY','MLT','SMR','VAT'], year:1962, title:'두 번째 세대', name:'이탈리아 제국',
+  label:'🏟 이탈리아 제국 — 1962년 두 번째 세대', era:'modern', form:'CONSTMON', regime:'AUTH', names:{imp:0.7, latin:0.3}, culture:'es', media:25, fair:0.3, partyAge:40,
+  units:[['피에몬테와 니차',['rg:w:ITA:Piemonte','rg:w:ITA:Valle d\'Aosta','rg:w:ITA:Liguria','FR-06']],['롬바르디아',['rg:w:ITA:Lombardia']],['베네토와 율리아',['rg:w:ITA:Veneto','rg:w:ITA:Friuli-Venezia Giulia','rg:w:ITA:Trentino-Alto Adige']],
+    ['에밀리아',['rg:w:ITA:Emilia-Romagna','*SMR']],['토스카나',['rg:w:ITA:Toscana','rg:w:ITA:Umbria','rg:w:ITA:Marche']],['로마',['rg:w:ITA:Lazio','*VAT']],['나폴리',['rg:w:ITA:Campania','rg:w:ITA:Abruzzo','rg:w:ITA:Molise']],
+    ['풀리아와 칼라브리아',['rg:w:ITA:Apulia','rg:w:ITA:Basilicata','rg:w:ITA:Calabria']],['시칠리아와 몰타',['rg:w:ITA:Sicily','*MLT']],['사르데냐와 코르시카',['rg:w:ITA:Sardegna','FR-2A','FR-2B']],
+    ['달마티아',['HR-13','HR-15','HR-17','HR-19','*MNE']],['알바니아',['*ALB']],['리비아(제4해안)',['*LBY']]],
+  popK:0.85, traits:{'*':{urban:0.45, wealth:0.75}, '롬바르디아':{urban:0.7, wealth:1.1, ind:'tech'}, '피에몬테와 니차':{urban:0.6, wealth:1.0, ind:'tech'}, '로마':{ind:'gov', urban:0.7}, '알바니아':{urban:0.2, wealth:0.4, ind:'farm'}, '리비아(제4해안)':{urban:0.3, wealth:0.6, ind:'mine'}, '나폴리':{wealth:0.55}},
+  con:{fundLaw:'private', method:'PR', lowerSeats:400, threshold:0, term:5, senate:'APPOINTED', senSeats:150, senPower:0.5},
+  eraX:{economy:85, growth:2.5, unemp:7, infl:5, gini:0.48, polz:55, stability:40, corruption:62, urban:48, media:25, dem:15, mil:55, regionalism:0.5, tax:0.2, welfare:0.05, debt:0.8, trust:0.32, tribalism:0.65, radical:0.5, polInterest:0.5},
+  king:{name:'움베르토 2세', house:'사보이아 가문', gen:5, age:58, compet:0.5, reform:0.5, cruel:0.2},
+  estate:{mode:'colony', colony:true, names:['성직자','파시스트 위계','이탈리아 시민','제국 신민','식민지 원주민(무권)'], modeLabel:'제국 신분(식민지 무권)', share:{'*':0, '리비아(제4해안)':0.55, '알바니아':0.3, '달마티아':0.25}},
+  parties:[['국민파시스트당 정통파',0.30,'#111111',0.2,0.9,0.1,0.9,{since:40, org:0.8, disc:0.7}],
+    ['개혁 파시스트(조합주의 좌파)',0.18,'#E67E22',-0.3,0.5,0.4,0.7,{since:15, org:0.5, turf:['롬바르디아','피에몬테와 니차']}],
+    ['왕당파',0.14,'#1F6FB2',0.4,0.6,-0.4,0.5,{since:40, org:0.5, turf:['피에몬테와 니차','로마']}],
+    ['가톨릭 행동',0.16,'#7F6A93',0.1,0.6,0,0.3,{since:30, org:0.6, turf:['베네토와 율리아','나폴리']}],
+    ['군부 원로',0.10,'#4E5B31',0.3,0.8,-0.2,0.8,{since:30, org:0.6}],
+    ['지하 공산당',0.07,'#B71C1C',-0.9,-0.3,0.7,-0.2,{since:40, org:0.45, turf:['에밀리아','토스카나']}],
+    ['알바니아 자치 운동',0.03,'#C0392B',0,0.3,0.6,-0.9,{since:10, org:0.3, turf:['알바니아']}],
+    ['리비아 세누시 저항',0.02,'#1E8449',0,0.8,0.7,-0.9,{since:30, org:0.3, turf:['리비아(제4해안)']}]],
+  foreign:[['FRA','프랑스국',0.3,0.2,''],['CHE','스위스 연방',0.12,0,'','LIBDEM'],['AUT','대독일국',0.95,0.35,'ally rival'],['GRC','그리스국(점령)',0.15,0.2,''],['TUN','튀니지(이탈리아 보호령)',0.08,0.5,''],['EGY','이집트 왕국',0.2,-0.2,'']],
+  chron:['1940년, 갈림길: 이탈리아가 이긴 쪽에 선다. 니스, 코르시카, 튀니지, 몰타가 넘어온다','1945년, 지중해 제국 선포. 리비아가 본토 행정구역(제4해안)으로 편입된다','1950년, 노쇠한 두체가 물러나고 당이 집단 지도로 바뀐다',
+    '1957년, 밀라노 피아트 공장 파업. 조합 대표들이 처음으로 당에 노선 수정을 요구한다','1962년, 베를린의 총통이 죽는다. 이탈리아는 "더 이상 둘째가 아니다"라는 말이 로마 신문에 실린다'],
+  news:[[4,'sev2','<b>1962년, 로마.</b> 대평의회가 열린다. 베를린이 흔들리는 지금, 독일과의 동맹을 고쳐 쓸지가 안건이다'],
+    [3,'norm','<b>개혁 파시스트</b>는 조합에 실권을, <b>왕당파</b>는 국왕의 헌법적 권한 회복을, <b>가톨릭 행동</b>은 교회의 학교를 요구한다']],
+  desc:'1962년, 지중해 제국의 두 번째 세대. 두체는 물러났고 국민파시스트당은 집단 지도로 굴러간다. 북부 공장의 조합주의 좌파, 사보이아 왕실을 앞세운 왕당파, 가톨릭 행동이 당 안팎에서 고삐를 당긴다. 알바니아와 리비아의 주민 상당수는 신민일 뿐 시민이 아니다',
+  short:'13개 지방 · 권위주의 입헌왕정 · 파시스트당 분파 · 식민지 무권'});
+
+HSET({id:'axis_japan1962', set:'axis', cc:'JPA', home:'JPN', lands:['JPN','RUS','KOR','PRK','TWN'], from:'japan1936', regions:29, year:1962, title:'대동아공영권 20년', name:'대일본제국',
+  label:'⛩ 대일본제국 — 1962년 대동아공영권 20년', era:'modern', form:'CONSTMON', regime:'AUTH', names:{imp:1}, culture:'ja', media:30, fair:0.35, partyAge:20, structU:3,
+  pop:{'홋카이도':5.0,'도호쿠':9.2,'간토':24,'주부':17,'긴키':15,'주고쿠':7,'시코쿠':4.1,'규슈':12.5,'오키나와':0.85,'가라후토':0.6,'경기도':4.8,'충청북도':1.4,'충청남도':2.6,'전라북도':2.5,'전라남도':3.6,'경상북도':3.8,'경상남도':3.4,'강원도':2.0,'황해도':2.2,'평안남도':2.1,'평안북도':2.0,'함경남도':2.0,'함경북도':1.2,'타이베이주':2.4,'신주주':1.4,'타이중주':2.2,'타이난주':2.4,'다카오주':1.5,'화롄항과 타이둥':0.4},
+  traits:{'*':{urban:0.45, wealth:0.9, ind:'tech'}, '간토':{urban:0.8, wealth:1.3}, '긴키':{urban:0.75, wealth:1.2}, '경기도':{urban:0.4, wealth:0.6, ind:'gov'}, '전라남도':{urban:0.15, wealth:0.4, ind:'farm'}, '함경남도':{ind:'mine', urban:0.3}, '타이난주':{ind:'farm'}},
+  con:{fundLaw:'private', method:'SNTV', sntvMag:4, lowerSeats:466, threshold:0, term:4, senate:'ESTATE', senSeats:200, senPower:0.7},
+  eraX:{economy:95, growth:6, unemp:2.5, infl:5, gini:0.48, polz:58, stability:45, corruption:52, urban:48, media:30, dem:18, mil:85, regionalism:0.5, tax:0.18, welfare:0.04, debt:0.85, trust:0.35, tribalism:0.8, radical:0.5, polInterest:0.55},
+  king:{name:'쇼와 천황', house:'황실', gen:124, age:61, compet:0.5, reform:0.3, cruel:0.3},
+  estate:{mode:'colony', colony:true, names:['신관','화족','내지인','외지 협력층','외지 주민(무권)'], modeLabel:'내지·외지 신분(외지 무권)', share:{'*':0, '경기도':0.75,'충청북도':0.85,'충청남도':0.85,'전라북도':0.85,'전라남도':0.88,'경상북도':0.85,'경상남도':0.82,'강원도':0.85,'황해도':0.85,'평안남도':0.82,'평안북도':0.85,'함경남도':0.8,'함경북도':0.82,'타이베이주':0.7,'신주주':0.75,'타이중주':0.75,'타이난주':0.78,'다카오주':0.75,'화롄항과 타이둥':0.8}},
+  parties:[['대정익찬회 통제파',0.36,'#7A1F1F',0.4,0.9,-0.2,0.9,{since:22, org:0.85, disc:0.8}],
+    ['해군 조약파',0.12,'#1F3A93',0.5,0.5,-0.4,0.6,{since:30, org:0.6}],
+    ['재벌 기획원 관료',0.14,'#D4AC0D',0.8,0.5,-0.4,0.6,{since:20, org:0.65, turf:['간토','긴키']}],
+    ['황도 청년 장교단',0.1,'#2C3E50',-0.2,0.95,0.8,1.0,{since:30, org:0.5}],
+    ['입헌 자유주의 잔존',0.1,'#2980B9',0.4,-0.3,0.1,0.3,{since:40, org:0.45, turf:['간토','긴키']}],
+    ['조선 자치 청원파',0.06,'#16A085',0.2,0.3,0.3,-0.6,{since:20, org:0.35, turf:['경기도','평안남도','경상북도']}],
+    ['조선 독립 지하(임시정부 계열)',0.05,'#E6E6E6',-0.1,-0.2,0.8,-1.0,{since:43, org:0.35, turf:['경기도','평안북도','함경북도','전라남도']}],
+    ['대만 의회 설치 운동',0.04,'#27AE60',0.2,-0.2,0.4,-0.8,{since:40, org:0.35, turf:['타이베이주','타이난주']}],
+    ['지하 공산당',0.03,'#B71C1C',-0.9,-0.2,0.8,-0.3,{since:40, org:0.3, turf:['함경남도','긴키']}]],
+  foreign:[['RUS','만주국 북부와 극동 총독부',0.2,0.6,''],['CHN','중화민국(남경)',0.35,0.4,''],['KOR','조선총독부',0.1,0.5,''],['USA','미국',0.95,-0.6,'rival','LIBDEM']],
+  chron:['1942년, 갈림길: 미드웨이에서 미국 항모 셋이 가라앉는다. 2년 뒤 미국이 태평양 강화에 서명한다','1945년, 대동아공영권 회의. 만주국, 남경 정부, 버마, 타이가 도쿄에 모인다',
+    '1951년, 조선과 대만에 징병 확대. 외지 의석 문제가 제국의회에 처음 오른다','1958년, 인도차이나와 버마의 유격 전쟁이 장기화된다. 전비가 국가 예산의 절반을 넘는다','1962년, 베를린의 총통 사망. 도쿄는 독일과의 냉전과 미국과의 냉전 사이에서 계산한다'],
+  news:[[4,'sev2','<b>1962년, 도쿄.</b> 제국의회가 열린다. 외지(조선·대만)에 의석을 줄지가 30년째 안건이다. 오늘도 표결은 미뤄졌다'],
+    [3,'norm','경성의 지하 신문이 "해방은 늦게 온다, 그러나 온다"를 찍었다. 총독부는 인쇄기 세 대를 압수했다']],
+  desc:'1962년, 이긴 제국의 20년. 대정익찬회가 의회를 쥐고, 해군과 재벌 관료와 황도 장교들이 그 안에서 다툰다. 조선과 대만의 주민 대부분은 제국의회에 의석이 없다. 자치를 청원하는 사람과 독립을 준비하는 사람이 같은 도시에서 다른 길을 걷는다',
+  short:'내지 9 · 조선 13도 · 대만 6 · 익찬회 체제 · 외지 무권'});
+
+HSET({id:'axis_nanjing1962', set:'axis', cc:'NAN', home:'CHN', lands:['CHN'], year:1962, title:'세 개의 중국', name:'중화민국(남경)',
+  label:'🏮 중화민국(남경) — 1962년 세 개의 중국', era:'modern', form:'PRES', regime:'AUTH', names:{imp:0.7, court:0.3}, culture:'zh', media:18, fair:0.25, partyAge:30,
+  units:[['남경과 강소',['CN-JS']],['상해',['CN-SH']],['절강',['CN-ZJ']],['안휘',['CN-AH']],['강서',['CN-JX']],['호북',['CN-HB']],['호남',['CN-HN']],['하남',['CN-HA']],['산동',['CN-SD']],['하북과 북경',['CN-HE','CN-BJ','CN-TJ']],
+    ['산서(공산 근거지)',['CN-SX']],['복건',['CN-FJ']],['광동',['CN-GD','CN-HI']],['광서',['CN-GX']],['사천(충칭 정부)',['CN-SC','CN-CQ']],['운남과 귀주',['CN-YN','CN-GZ']],['섬서와 감숙',['CN-SN','CN-GS','CN-NX']]],
+  popK:0.48, traits:{'*':{urban:0.18, wealth:0.4, ind:'farm'}, '상해':{urban:0.85, wealth:1.1, ind:'tech'}, '남경과 강소':{urban:0.35, wealth:0.65, ind:'gov'}, '하북과 북경':{urban:0.35, wealth:0.6}, '광동':{urban:0.35, wealth:0.65}},
+  con:{fundLaw:'private', method:'PR', lowerSeats:400, threshold:0, term:4, senate:'APPOINTED', senSeats:100, senPower:0.6, presTerm:6},
+  eraX:{economy:30, growth:3, unemp:10, infl:18, gini:0.55, polz:72, stability:25, corruption:75, urban:20, media:18, dem:10, mil:78, regionalism:0.75, tax:0.1, welfare:0.01, debt:0.5, trust:0.2, tribalism:0.65, radical:0.6, polInterest:0.45},
+  parties:[['남경 국민당 정부파',0.28,'#1F3A93',0.4,0.7,-0.2,0.4,{since:22, org:0.6, turf:['남경과 강소','상해','절강']}],
+    ['화북 정무위원회',0.14,'#7B4A2A',0.3,0.8,-0.1,0.3,{since:25, org:0.5, turf:['하북과 북경','산동','하남']}],
+    ['충칭 국민정부 잔존',0.16,'#2E86C1',0.3,0.5,0.4,0.8,{since:35, org:0.5, turf:['사천(충칭 정부)','운남과 귀주']}],
+    ['중국공산당',0.18,'#B71C1C',-0.9,0.4,0.8,0.6,{since:41, org:0.75, turf:['산서(공산 근거지)','섬서와 감숙','호남']}],
+    ['광동 군벌 연합',0.1,'#D35400',0.3,0.6,0.3,0.2,{since:20, org:0.45, turf:['광동','광서']}],
+    ['상해 상공회',0.08,'#D4AC0D',0.9,0.1,-0.3,0,{since:30, org:0.5, turf:['상해']}],
+    ['홍방·청방 비밀결사',0.06,'#5B2C6F',0.2,0.6,0.5,0.2,{since:60, org:0.4, turf:['상해','복건']}]],
+  foreign:[['JPN','대일본제국',0.95,0.3,'ally rival'],['RUS','만주국',0.3,0.2,''],['MNG','몽강국',0.1,0.1,''],['VNM','프랑스령 인도차이나(일본 보호)',0.12,0.2,''],['MMR','버마국',0.1,0.1,''],['IND','영국령 인도',0.4,-0.3,'','FLAWED'],['KOR','조선총독부',0.1,0,'']],
+  chron:['1942년, 갈림길: 일본이 태평양에서 이긴다. 충칭은 고립되고 남경 정부가 연해를 다스린다','1946년, 충칭 정부가 서남으로 물러나며 둘로 갈라진다','1950년, 공산당이 산서와 섬서에서 해방구를 넓힌다',
+    '1956년, 상해에서 반일 학생 시위. 남경 정부가 계엄을 편다','1962년, 베를린의 총통 사망. 도쿄의 관심이 서쪽으로 쏠린다'],
+  news:[[4,'sev2','<b>1962년, 남경.</b> 국민정부 주석이 "중화민국의 주권"을 말하는 연설을 했다. 도쿄의 대사관은 원고를 미리 받아 보았다'],
+    [3,'norm','중국은 셋이다. 연해의 <b>남경</b>, 서남의 <b>충칭 잔존</b>, 황토 고원의 <b>공산당</b>. 서로 싸우고, 셋 다 일본과 싸운다']],
+  desc:'1962년, 셋으로 쪼개진 중국. 일본의 보호를 받는 남경 국민정부가 연해와 화북을 다스리고, 서남의 충칭 잔존 정부와 황토 고원의 공산당 해방구가 각자의 정통을 주장한다. 상해의 상인과 비밀결사, 광동의 군벌이 누구 편에 설지가 판을 가른다',
+  short:'17개 성 · 권위주의 · 남경 대 충칭 대 공산당'});
+
+HSET({id:'axis_vichy1962', set:'axis', cc:'FRS', home:'FRA', lands:['FRA'], year:1962, title:'국민혁명 22년', name:'프랑스국',
+  label:'⚜ 프랑스국 — 1962년 국민혁명 22년', era:'modern', form:'PRES', regime:'AUTH', names:{imp:0.6, fr:0.4}, culture:'fr', media:28, fair:0.3, partyAge:22,
+  units:_FR(['-FR-57','-FR-67','-FR-68','-FR-06','-FR-2A','-FR-2B']).filter(u=>u[0]!=='코르시카'), popK:0.82,
+  traits:{'*':{urban:0.55, wealth:0.85}, '파리':{urban:0.95, wealth:1.2, ind:'gov'}, '북부':{ind:'mine'}, '브르타뉴':{urban:0.35, ind:'farm'}, '부르고뉴':{ind:'farm'}},
+  con:{fundLaw:'private', method:'FPTP', lowerSeats:300, threshold:0, term:5, senate:'APPOINTED', senSeats:100, senPower:0.6, presTerm:7},
+  eraX:{economy:90, growth:2, unemp:5, infl:7, gini:0.45, polz:66, stability:35, corruption:50, urban:55, media:28, dem:20, mil:50, regionalism:0.4, tax:0.2, welfare:0.06, debt:0.7, trust:0.28, tribalism:0.65, radical:0.55, polInterest:0.55},
+  parties:[['국민혁명파',0.30,'#1F3A93',0.4,0.85,-0.2,0.8,{since:22, org:0.65, turf:['부르고뉴','루아르']}],
+    ['협력주의 인민당',0.14,'#111111',-0.1,0.9,0.6,0.9,{since:26, org:0.5, turf:['파리','북부']}],
+    ['가톨릭 보수',0.14,'#7F6A93',0.3,0.7,-0.2,0.4,{since:40, org:0.55, turf:['브르타뉴','노르망디','아키텐']}],
+    ['왕당파(프랑스 행동)',0.06,'#D4AC0D',0.3,0.9,0.2,0.9,{since:60, org:0.4}],
+    ['급진 공화 잔존',0.1,'#E67E22',0,-0.4,0.2,0.4,{since:60, org:0.4, turf:['랑그도크','아키텐']}],
+    ['레지스탕스 공산당',0.12,'#B71C1C',-0.9,-0.1,0.8,0.3,{since:42, org:0.55, turf:['파리','북부','리옹과 알프']}],
+    ['자유프랑스 지지파',0.09,'#2E86C1',0.2,0.1,0.6,0.9,{since:22, org:0.4, turf:['프로방스','리옹과 알프']}],
+    ['노동총동맹 생디칼리스트',0.05,'#C0392B',-0.8,-0.5,0.7,0,{since:60, org:0.5, turf:['북부','리옹과 알프']}]],
+  foreign:[['DEU','대독일국',0.95,0.3,'rival'],['ITA','이탈리아 제국',0.5,0,'claim'],['ESP','스페인국',0.25,0.4,''],['CHE','스위스 연방',0.12,0.1,'','LIBDEM'],['BEL','제국판무관부 벨기에',0.1,0.2,''],['GBR','영국',0.5,0,'','FLAWED']],
+  chron:['1940년, 갈림길: 휴전. 의회가 원수에게 전권을 넘긴다. "노동, 가족, 조국"','1942년, 알자스-로렌이 독일에, 니스와 코르시카가 이탈리아에 넘어간다','1944년, 자유프랑스가 브라자빌로 물러난다',
+    '1952년, 원수가 죽고 "국민혁명"은 당 없는 당이 된다','1958년, 파리 르노 공장 파업. 노동총동맹이 지하에서 다시 일어선다','1962년, 베를린의 총통 사망. 비시의 장관들은 처음으로 "주권"이라는 말을 공개석상에서 쓴다'],
+  news:[[4,'sev2','<b>1962년, 비시.</b> 국가 주석이 "프랑스 사람들의 국민투표"를 말했다. 무엇을 묻는 투표인지는 말하지 않았다'],
+    [3,'norm','브라자빌의 <b>자유프랑스</b> 방송이 "베를린이 흔들릴 때 일어서라"고 했다. 리옹과 마르세유의 담벼락에 로렌 십자가가 그려진다']],
+  desc:'1962년, 국민혁명 22년. 비시 정부는 늙었고 독일은 흔들린다. 국민혁명파와 협력주의자, 가톨릭 보수와 왕당파가 권력을 나누고, 지하의 공산당과 자유프랑스 지지자, 노동총동맹이 때를 기다린다. 알자스-로렌, 니스, 코르시카는 이제 프랑스가 아니다',
+  short:'11개 지방 · 권위주의 · 국민혁명 대 레지스탕스'});
+
+HSET({id:'axis_britain1962', set:'axis', cc:'GBN', home:'GBR', lands:['GBR'], year:1962, title:'협상 평화 20년', name:'영국',
+  label:'☂ 영국 — 1962년 협상 평화 20년', era:'modern', form:'CONSTMON', regime:'FLAWED', names:{anglo:0.8, imp:0.2}, culture:'en', media:55, fair:0.6, partyAge:60,
+  units:_GB8, popK:0.82, traits:{'*':{urban:0.75, wealth:0.95}, '런던':{urban:1, wealth:1.3, ind:'gov'}, '북잉글랜드':{ind:'mine'}, '웨일스':{ind:'mine'}, '스코틀랜드':{ind:'mine', urban:0.6}},
+  con:{fundLaw:'private', method:'FPTP', lowerSeats:630, threshold:0, term:5, senate:'APPOINTED', senSeats:200, senPower:0.3},
+  eraX:{economy:100, growth:1.5, unemp:5, infl:4, gini:0.38, polz:58, stability:48, corruption:30, urban:78, media:55, dem:55, mil:45, regionalism:0.45, tax:0.3, welfare:0.12, debt:1.0, trust:0.38, tribalism:0.55, radical:0.45, polInterest:0.6},
+  king:{name:'에드워드 8세', house:'윈저 가문', gen:3, age:67, compet:0.4, reform:0.3, cruel:0.2},
+  parties:[['보수당 화평파',0.32,'#0087DC',0.5,0.5,-0.2,0.5,{since:120, org:0.75}],
+    ['노동당',0.30,'#E4003B',-0.5,-0.2,0.1,0.1,{since:62, org:0.75, unionBacked:true, turf:['북잉글랜드','웨일스','스코틀랜드']}],
+    ['보수당 항전파(처칠 계열)',0.1,'#1F3A93',0.4,0.4,0.3,0.9,{since:20, org:0.5, turf:['남동부']}],
+    ['자유당',0.1,'#FAA61A',0.2,-0.5,0,0.1,{since:100, org:0.45, turf:['남서부','웨일스']}],
+    ['영국 연합(파시스트)',0.08,'#111111',0,0.9,0.7,0.9,{since:30, org:0.45, turf:['런던','미들랜즈']}],
+    ['스코틀랜드 국민당',0.05,'#FDF38E',-0.2,-0.2,0.3,-0.9,{since:28, org:0.4, turf:['스코틀랜드']}],
+    ['공산당',0.03,'#B71C1C',-0.95,-0.3,0.7,-0.2,{since:42, org:0.4, turf:['런던','스코틀랜드']}],
+    ['얼스터 연합당',0.02,'#D46A4C',0.3,0.8,0.3,0.8,{since:60, org:0.5, turf:['북아일랜드']}]],
+  foreign:[['IRL','아일랜드',0.12,-0.1,'','LIBDEM'],['FRA','프랑스국',0.3,0,''],['NLD','제국판무관부 네덜란드',0.12,-0.2,''],['BEL','제국판무관부 벨기에',0.1,-0.2,''],['NOR','제국판무관부 노르웨이',0.1,-0.3,''],['DEU','대독일국',0.95,-0.5,'rival']],
+  chron:['1942년, 갈림길: 런던이 베를린과 강화한다. 함대와 제국은 남고, 유럽 대륙은 떠난다','1947년, 인도가 피로 갈라지며 독립한다. 제국의 반이 사라진다','1950년, 독일과 무역 협정. 파운드는 마르크에 묶인다',
+    '1956년, 국왕 에드워드 8세의 친독 발언이 의회를 뒤흔든다','1962년, 베를린의 총통 사망. 하원에서 "강화 조약은 한 사람과 맺은 것인가, 한 나라와 맺은 것인가"라는 질문이 나온다'],
+  news:[[4,'sev2','<b>1962년, 런던.</b> 총리가 "평화는 계속된다"고 했다. 그 문장을 노동당 의석 절반은 박수로, 절반은 침묵으로 받았다'],
+    [3,'norm','<b>항전파</b> 의원들이 20년 만에 "대륙의 자유"를 다시 입에 올린다. <b>영국 연합</b>은 런던 이스트엔드에서 행진을 예고했다']],
+  desc:'1962년, 협상 평화 20년. 영국은 섬과 바다를 지켰지만 유럽을 잃었다. 화평파 보수당이 정권을 쥐고, 노동당이 맞서고, 처칠 계열 항전파와 영국 파시스트 연합이 양쪽 끝에서 소리친다. 친독 성향의 국왕이 의회와 불편하게 공존한다',
+  short:'8개 지방 · 결함 있는 민주주의 · 화평파 대 항전파'});
+
+HSET({id:'axis_usa1962', set:'axis', cc:'USX', home:'USA', lands:['USA'], year:1962, title:'세 개의 냉전', name:'미국',
+  label:'🗽 미국 — 1962년 세 개의 냉전', era:'modern',
+  minority:{name:'흑인', share:0.105, excl:0.6, host:0.7, lean:{'민권 연합':5, '북부 민주당(뉴딜)':2}, reg:{'뉴잉글랜드':0.022,'뉴욕':0.084,'중부 대서양':0.10,'오대호':0.08,'평원':0.04,'남부 대서양':0.24,'플로리다':0.178,'딥사우스':0.25,'텍사스':0.11,'산악':0.02,'캘리포니아':0.056,'태평양 북서부':0.02}}, form:'PRES', regime:'FLAWED', names:{anglo:1}, culture:'en', media:65, fair:0.65, partyAge:100,
+  units:_US12, popK:0.55, traits:{'*':{urban:0.65, wealth:1.1, ind:'tech'}, '딥사우스':{urban:0.4, wealth:0.7, ind:'farm'}, '뉴욕':{urban:0.9, wealth:1.4}, '평원':{ind:'farm', urban:0.45}},
+  con:{fundLaw:'private', method:'FPTP', lowerSeats:435, threshold:0, term:2, senate:'POPULAR', senSeats:100, senPower:0.9, presTerm:4, presLimit:2},
+  eraX:{economy:140, growth:3, unemp:5.5, infl:2, gini:0.4, polz:60, stability:52, corruption:30, urban:68, media:65, dem:62, mil:55, regionalism:0.55, tax:0.2, welfare:0.06, debt:0.5, trust:0.45, tribalism:0.6, radical:0.45, polInterest:0.6},
+  parties:[['공화당 고립주의',0.22,'#E74C3C',0.6,0.5,0.2,0.7,{since:108, org:0.7, turf:['평원','산악']}],
+    ['공화당 국제주의',0.16,'#C0392B',0.5,0,-0.2,0.3,{since:108, org:0.65, turf:['뉴잉글랜드','뉴욕','중부 대서양']}],
+    ['북부 민주당(뉴딜)',0.26,'#2E86C1',-0.4,-0.3,0,0.1,{since:130, org:0.7, turf:['오대호','뉴욕','캘리포니아']}],
+    ['남부 민주당(인종분리)',0.18,'#1F618D',0,0.9,0.4,0.7,{since:130, org:0.65, turf:['딥사우스','남부 대서양','텍사스']}],
+    ['미국 우선 위원회',0.06,'#2C3E50',0.3,0.8,0.8,1.0,{since:22, org:0.4, turf:['오대호','평원']}],
+    ['민권 연합',0.07,'#27AE60',-0.3,-0.7,0.6,-0.2,{since:6, org:0.45, turf:['딥사우스','남부 대서양','뉴욕']}],
+    ['사회당(노조 좌파)',0.05,'#8E1B1B',-0.8,-0.4,0.6,-0.1,{since:60, org:0.4, turf:['오대호','중부 대서양']}]],
+  foreign:[['CAN','캐나다',0.25,0.6,'ally','LIBDEM'],['MEX','멕시코 합중국',0.2,0.2,'','FLAWED'],['CUB','쿠바',0.06,-0.2,'','AUTH']],
+  chron:['1942년, 갈림길: 진주만 다음 해 미드웨이에서 진다. 1944년 태평양 강화, 대서양에서는 영국이 먼저 손을 뗀다','1948년, 전후 의회가 "두 대양 방위선" 법을 통과시킨다',
+    '1953년, 독일이 첫 대륙간 로켓을 쏜다. 미국에 공포가 번진다','1957년, 남부 몽고메리 버스 거부 운동이 전국으로 번진다','1962년, 베를린의 총통 사망. 워싱턴은 "세 번째 강대국"으로서 어디에 줄을 설지 묻는다'],
+  news:[[4,'sev2','<b>1962년, 워싱턴.</b> 중간선거 해. 공화당 고립주의자들은 "유럽은 남의 일"이라 하고, 국제주의자들은 "남의 일이 우리 일이 되기 전에"라고 답한다'],
+    [3,'norm','앨라배마의 <b>민권 연합</b> 행진에 남부 민주당 주지사가 주 방위군을 불렀다. 같은 당의 북부 의원들이 항의 성명을 냈다']],
+  desc:'1962년, 세 개의 냉전 가운데 하나. 태평양과 대서양에서 진 미국은 두 대양 뒤에 숨었다. 공화당은 고립주의와 국제주의로, 민주당은 북부 뉴딜파와 남부 인종분리파로 갈라져 있고, 그 틈으로 민권 운동과 미국 우선 위원회가 자란다',
+  short:'12개 권역 · 결함 있는 민주주의 · 네 갈래로 쪼개진 양당'});
+
+// ════════════════════ ⚔ 동맹국이 이긴 세계 (1936) ════════════════════
+// 갈림길: 1918년 봄 공세가 성공하고, 미국은 참전하지 않았다. 파리 강화 대신 베르사유에서 '독일의 평화'.
+// 패전국 프랑스와 영국에서 생디칼리스트 혁명이, 동유럽엔 독일의 보호국들이. 1936년, 승자의 제국은 증권 시장의 붕괴와 늙은 황제를 함께 진다
+HSET({id:'cp_germany1936', set:'central', cc:'DKR', home:'DEU', lands:['DEU','POL','LUX','FRA'], year:1936, title:'카이저의 세계', name:'독일 제국',
+  label:'🪖 독일 제국 — 1936년 카이저의 세계', era:'modern', form:'CONSTMON', regime:'FLAWED', names:{imp:1}, culture:'de', media:50, fair:0.55, partyAge:50, structU:1,
+  units:_DE16, popK:0.85, pop:{'포젠':2.3, '서프로이센':2.4, '동프로이센':2.5, '슐레지엔':5.2, '엘자스로트링겐':2.0},
+  traits:{'*':{urban:0.55, wealth:1.0, ind:'tech'}, '베를린':{urban:0.95, wealth:1.3, ind:'gov'}, '라인베스트팔렌':{urban:0.8, ind:'mine'}, '동프로이센':{urban:0.25, wealth:0.7, ind:'farm'}, '포젠':{urban:0.3, wealth:0.65, ind:'farm'}, '포메른':{urban:0.3, ind:'farm'}},
+  con:{fundLaw:'private', method:'FPTP', lowerSeats:420, threshold:0, term:5, senate:'ESTATE', senSeats:60, senPower:0.8},
+  eraX:{economy:90, growth:-2, unemp:12, infl:3, gini:0.48, polz:66, stability:40, corruption:35, urban:58, media:50, dem:42, mil:65, regionalism:0.45, tax:0.15, welfare:0.06, debt:0.7, trust:0.35, tribalism:0.65, radical:0.55, polInterest:0.6},
+  moment:{nextElection:14, govYears:4, g:-2, u:12, i:3, approval:0.35},
+  king:{name:'빌헬름 2세', house:'호엔촐레른 가문', gen:3, age:77, compet:0.35, reform:0.2, cruel:0.3},
+  parties:[['독일보수당(카이저파)',0.22,'#1F3A93',0.5,0.8,-0.3,0.8,{since:60, org:0.7, turf:['동프로이센','포메른','브란덴부르크']}],
+    ['국민자유당',0.14,'#D4A017',0.7,0.1,-0.3,0.6,{since:70, org:0.6, turf:['라인베스트팔렌','하노버']}],
+    ['중앙당',0.15,'#000000',0.2,0.6,0,0.3,{since:66, org:0.7, turf:['라인베스트팔렌','바이에른','슐레지엔']}],
+    ['사회민주당',0.26,'#C0392B',-0.5,-0.2,0.2,0.1,{since:70, org:0.8, unionBacked:true, turf:['베를린','작센','라인베스트팔렌']}],
+    ['진보인민당',0.08,'#E67E22',0.3,-0.4,0,0.2,{since:26, org:0.45, turf:['베를린','뷔르템베르크바덴']}],
+    ['독일조국당',0.09,'#2C3E50',0.4,0.9,0.6,1.0,{since:19, org:0.5, turf:['동프로이센','작센']}],
+    ['폴란드인당',0.04,'#E6E6E6',0,0.5,0.3,-0.9,{since:60, org:0.5, turf:['포젠','서프로이센','슐레지엔']}],
+    ['엘자스로트링겐 자치당',0.02,'#9B59B6',0.1,0.4,0.3,-0.8,{since:25, org:0.4, turf:['엘자스로트링겐']}]],
+  foreign:[['FRA','프랑스 코뮌',0.55,-0.6,'rival','REV'],['POL','폴란드 왕국(보호국)',0.18,0.5,'ally'],['AUT','오스트리아-헝가리',0.6,0.4,'ally'],['CZE','오스트리아-헝가리',0.6,0.4,''],['NLD','네덜란드 왕국',0.15,0.2,'','FLAWED'],
+    ['BEL','플랑드르-왈롱 왕국(보호국)',0.1,0.4,''],['DNK','덴마크 왕국',0.1,0.2,'','FLAWED'],['CHE','스위스 연방',0.12,0.1,'','LIBDEM'],['LTU','리투아니아 왕국(보호국)',0.06,0.5,''],['RUS','러시아 공화국',0.5,-0.4,'']],
+  chron:['1918년, 갈림길: 봄 공세가 파리 앞까지 간다. 미국은 끝내 참전하지 않는다','1919년, 베르사유에서 독일의 평화. 동쪽엔 보호국들이, 아프리카엔 미텔아프리카가 생긴다','1925년, 파리에서 생디칼리스트 혁명. 이듬해 런던에서도',
+    '1930년, 국회가 3계급 선거권 폐지를 놓고 쪼개진다','1936년, 베를린 증권거래소 붕괴(검은 목요일). 실업자가 1년 만에 세 배가 된다'],
+  news:[[5,'sev3','<b>1936년, 베를린.</b> 증권거래소 붕괴 석 달째. 은행 앞 줄이 운터 덴 린덴까지 이어진다. 77세 황제는 포츠담에 머문다'],
+    [3,'norm','<b>사회민주당</b>은 실업 보험을, <b>보수당</b>은 긴축을, <b>조국당</b>은 "파리의 붉은 무리"를 말한다. 총리는 의회 해산을 저울질한다']],
+  desc:'1936년, 이긴 제국의 겨울. 독일은 유럽 대륙의 주인이 됐지만 증권 시장의 붕괴로 휘청인다. 77세 황제 아래 보수당 정부는 긴축을 밀어붙이고, 최대 정당 사회민주당은 의회 개혁을, 조국당은 강경 민족주의를 외친다. 국경 너머 붉은 프랑스가 지켜본다',
+  short:'16개 주 · 입헌왕정 · 검은 목요일 · 늙은 황제'});
+
+HSET({id:'cp_commune1936', set:'central', cc:'COF', home:'FRA', lands:['FRA'], year:1936, title:'코뮌 11년', name:'프랑스 코뮌',
+  label:'🚩 프랑스 코뮌 — 1936년 코뮌 11년', era:'modern', form:'PARL', regime:'REV', names:{imp:0.6, fr:0.4}, culture:'fr', media:40, fair:0.45, partyAge:11,
+  units:_FR(['-FR-57','-FR-67','-FR-68']), popK:0.6, traits:{'*':{urban:0.5, wealth:0.75}, '파리':{urban:0.95, wealth:1.0, ind:'gov'}, '북부':{ind:'mine'}, '브르타뉴':{urban:0.3, ind:'farm'}, '랑그도크':{ind:'farm'}},
+  con:{fundLaw:'public', method:'PR', lowerSeats:500, threshold:0, term:3, senate:'NONE'},
+  eraX:{economy:60, growth:2.5, unemp:4, infl:9, gini:0.3, polz:70, stability:38, corruption:30, urban:52, media:40, dem:35, mil:55, regionalism:0.45, tax:0.25, welfare:0.12, debt:0.4, trust:0.4, tribalism:0.6, radical:0.75, polInterest:0.75},
+  parties:[['노동총동맹 다수파',0.30,'#C0392B',-0.8,-0.2,0.3,0.4,{since:11, org:0.85, unionBacked:true, turf:['파리','북부']}],
+    ['아나코-생디칼리스트',0.18,'#111111',-1,-0.9,0.8,-0.4,{since:11, org:0.5, turf:['리옹과 알프','랑그도크','프로방스']}],
+    ['국민 생디칼리스트(전체주의)',0.14,'#7B241C',-0.6,0.8,0.6,0.9,{since:6, org:0.6, turf:['동부','부르고뉴']}],
+    ['자코뱅 공화 좌파',0.12,'#E67E22',-0.4,-0.3,0.2,0.6,{since:11, org:0.5, turf:['파리','아키텐']}],
+    ['협동조합파',0.1,'#27AE60',-0.5,-0.5,0,0,{since:11, org:0.45}],
+    ['농민 코뮌 연맹',0.1,'#6B8E23',-0.3,0.3,0.5,0.3,{since:10, org:0.45, turf:['브르타뉴','노르망디','루아르']}],
+    ['지하 왕당파·가톨릭',0.06,'#1F3A93',0.6,0.9,0.4,0.7,{since:11, org:0.3, turf:['브르타뉴','루아르']}]],
+  foreign:[['DEU','독일 제국',0.95,-0.7,'rival','FLAWED'],['GBR','브리튼 연방',0.45,0.6,'ally','REV'],['ESP','스페인 왕국',0.25,-0.3,''],['ITA','이탈리아(사회주의 공화국)',0.35,0.4,'','REV'],['BEL','플랑드르-왈롱 왕국(보호국)',0.1,-0.4,''],['CHE','스위스 연방',0.12,0,'','LIBDEM']],
+  chron:['1919년, 갈림길: 패전. 알자스-로렌은 돌아오지 않고 배상금이 프랑의 목을 조른다','1925년, 파리 총파업이 혁명이 된다. 정부는 알제로 달아난다','1927년, 생디칼리스트 헌법. 노동조합 대회가 의회가 된다',
+    '1932년, 국민 생디칼리스트들이 "총체적 혁명"을 외치며 당 안의 당을 만든다','1936년, 코뮌 11년. 1936년 노동조합 대회 선거가 다가온다'],
+  news:[[4,'sev2','<b>1936년, 파리.</b> 노동조합 대회 선거를 앞두고 <b>국민 생디칼리스트</b>가 동부에서 대규모 행진을 열었다. "베를린에 복수를"'],
+    [3,'norm','리옹의 <b>아나코-생디칼리스트</b> 공장 평의회는 중앙위원회의 생산 할당을 거부했다. 파리는 이를 "분파주의"라 부른다']],
+  desc:'1936년, 코뮌 11년. 패전과 배상금의 폐허 위에 노동조합이 나라를 세웠다. 의회는 노동조합 대회이고, 그 안에서 노동총동맹 다수파, 아나코-생디칼리스트, 독일에 복수하자는 국민 생디칼리스트, 옛 공화 좌파가 다툰다. 알제의 망명 정부와 독일 제국이 이 실험을 지켜본다',
+  short:'12개 지방 · 혁명 체제 · 생디칼리스트 분파 정치'});
+
+HSET({id:'cp_britain1936', set:'central', cc:'UOB', home:'GBR', lands:['GBR'], year:1936, title:'연방 10년', name:'브리튼 연방',
+  label:'🔨 브리튼 연방 — 1936년 연방 10년', era:'modern', form:'PARL', regime:'REV', names:{anglo:0.7, imp:0.3}, culture:'en', media:45, fair:0.5, partyAge:10,
+  units:_GB8.filter(u=>u[0]!=='북아일랜드'), popK:0.7, traits:{'*':{urban:0.75, wealth:0.8}, '런던':{urban:1, wealth:1.1, ind:'gov'}, '북잉글랜드':{ind:'mine'}, '웨일스':{ind:'mine'}, '스코틀랜드':{ind:'mine'}},
+  con:{fundLaw:'public', method:'PR', lowerSeats:500, threshold:0, term:3, senate:'NONE'},
+  eraX:{economy:65, growth:2, unemp:5, infl:6, gini:0.3, polz:65, stability:42, corruption:28, urban:75, media:45, dem:40, mil:45, regionalism:0.5, tax:0.25, welfare:0.12, debt:0.5, trust:0.42, tribalism:0.55, radical:0.7, polInterest:0.72},
+  parties:[['노동조합회의 다수파',0.32,'#E4003B',-0.7,-0.2,0.2,0.2,{since:10, org:0.85, unionBacked:true, turf:['북잉글랜드','미들랜즈']}],
+    ['페이비언 의회파',0.18,'#F39C12',-0.4,-0.4,-0.1,0,{since:10, org:0.55, turf:['런던','남동부']}],
+    ['맥스턴 계열 혁명 생디칼리스트',0.14,'#8E1B1B',-1,-0.5,0.7,-0.2,{since:10, org:0.5, turf:['스코틀랜드','웨일스']}],
+    ['아나키스트 연맹',0.08,'#111111',-1,-0.95,0.9,-0.5,{since:10, org:0.3, turf:['런던','웨일스']}],
+    ['국민 생디칼리스트',0.1,'#7B241C',-0.5,0.8,0.6,0.9,{since:5, org:0.55, turf:['미들랜즈','남서부']}],
+    ['스코틀랜드 노동 공화파',0.1,'#1ABC9C',-0.6,-0.3,0.4,-0.9,{since:10, org:0.5, turf:['스코틀랜드']}],
+    ['지하 왕당파',0.08,'#1F3A93',0.6,0.8,0.3,0.8,{since:10, org:0.3, turf:['남동부','남서부']}]],
+  foreign:[['IRL','아일랜드 공화국',0.12,0.1,'','FLAWED'],['FRA','프랑스 코뮌',0.55,0.6,'ally','REV'],['NLD','네덜란드 왕국',0.15,-0.3,''],['BEL','플랑드르-왈롱 왕국(보호국)',0.1,-0.4,''],['NOR','노르웨이 왕국',0.1,-0.2,'','FLAWED']],
+  chron:['1919년, 갈림길: 독일의 평화. 대영제국은 해외 영토 일부를 잃고 파운드가 무너진다','1925년, 탄광 파업이 총파업이 된다','1926년, 연방 선포. 국왕과 정부는 캐나다로 건너간다',
+    '1931년, 런던 노동조합 대회가 아나키스트 평의회 해산안을 부결한다','1936년, 연방 10년. 오타와의 망명 왕실이 "귀환"을 말한다'],
+  news:[[4,'sev2','<b>1936년, 런던.</b> 노동조합 대회. <b>국민 생디칼리스트</b>는 "제국 없는 영국에도 위대함을"이라 외치고, <b>페이비언</b>은 그 말에서 장화 소리를 듣는다'],
+    [3,'norm','글래스고의 <b>스코틀랜드 노동 공화파</b>가 별도 대회를 열었다. 런던은 "연방은 하나"라고 답했다']],
+  desc:'1936년, 브리튼 연방 10년. 패전과 총파업이 왕실을 캐나다로 쫓아냈고, 노동조합 대회가 나라를 다스린다. 노동조합회의 다수파와 페이비언, 혁명 생디칼리스트, 아나키스트 평의회, 그리고 새로 자라는 국민 생디칼리스트가 같은 대회장에 앉는다',
+  short:'7개 지방 · 혁명 체제 · 노조 대회 정치'});
+
+HSET({id:'cp_poland1936', set:'central', cc:'KPL', home:'POL', lands:['POL'], year:1936, title:'섭정 왕국', name:'폴란드 왕국',
+  label:'🦢 폴란드 왕국 — 1936년 섭정 왕국', era:'modern', form:'CONSTMON', regime:'FLAWED', names:{imp:1}, culture:'sl', media:35, fair:0.45, partyAge:18,
+  units:[['바르샤바',['PL-MZ']],['우치',['PL-LD']],['루블린',['PL-LU']],['키엘체',['PL-SK']],['비아위스토크',['PL-PD']],['크라쿠프(자유시)',['PL-MA']]], popK:0.62,
+  traits:{'*':{urban:0.3, wealth:0.55, ind:'farm'}, '바르샤바':{urban:0.6, wealth:0.8, ind:'gov'}, '우치':{urban:0.6, ind:'tech'}, '크라쿠프(자유시)':{urban:0.45}},
+  con:{fundLaw:'private', method:'PR', lowerSeats:300, threshold:0, term:5, senate:'APPOINTED', senSeats:80, senPower:0.6},
+  eraX:{economy:40, growth:-1, unemp:14, infl:5, gini:0.5, polz:65, stability:38, corruption:50, urban:30, media:35, dem:30, mil:55, regionalism:0.4, tax:0.12, welfare:0.03, debt:0.5, trust:0.3, tribalism:0.7, radical:0.55, polInterest:0.6},
+  king:{name:'섭정 위원회', house:'섭정 위원회', gen:1, age:60, compet:0.4, reform:0.3, cruel:0.2},
+  parties:[['섭정 친독파',0.22,'#1F3A93',0.4,0.6,-0.3,0.3,{since:18, org:0.6}],
+    ['국민민주당',0.22,'#2C3E50',0.4,0.8,0.4,1.0,{since:38, org:0.65, turf:['바르샤바','비아위스토크']}],
+    ['폴란드 사회당',0.16,'#C0392B',-0.6,-0.3,0.3,0.4,{since:44, org:0.65, unionBacked:true, turf:['우치','바르샤바']}],
+    ['농민당',0.18,'#2E8B57',-0.2,0.4,0.5,0.4,{since:41, org:0.55, turf:['루블린','키엘체']}],
+    ['피우수트스키 군단파',0.1,'#7B241C',0,0.7,0.6,0.9,{since:20, org:0.5}],
+    ['유대인 노동자 분트',0.06,'#2E86C1',-0.7,-0.4,0.3,-0.4,{since:39, org:0.55, turf:['우치','바르샤바','비아위스토크']}],
+    ['독일인 연합',0.06,'#7F8C8D',0.4,0.5,-0.2,-0.6,{since:18, org:0.5, turf:['우치']}]],
+  foreign:[['DEU','독일 제국',0.95,0.2,'rival','FLAWED'],['LTU','리투아니아 왕국',0.06,-0.2,''],['BLR','백루테니아(보호국)',0.06,0,''],['UKR','우크라이나국',0.3,-0.2,''],['SVK','오스트리아-헝가리',0.6,0.1,''],['CZE','오스트리아-헝가리',0.6,0.1,'']],
+  chron:['1916년, 갈림길: 독일과 오스트리아가 폴란드 왕국을 선포한다. 왕은 끝내 정해지지 않는다','1919년, 독일의 평화. 국경 띠가 독일에 넘어가고, 갈리치아는 오스트리아에 남는다','1926년, 섭정 위원회가 의회의 왕 선출안을 거부한다',
+    '1933년, 우치 섬유 노동자 총파업','1936년, 베를린 증권 붕괴가 바르샤바로 번진다. 섭정 위원회가 왕 후보 세 명을 두고 다시 표결을 연다'],
+  news:[[4,'sev2','<b>1936년, 바르샤바.</b> 20년째 왕이 없는 왕국. 섭정 위원회가 독일 공자와 오스트리아 대공과 폴란드 귀족 셋을 놓고 또 표결을 미뤘다'],
+    [3,'norm','<b>국민민주당</b>은 "폴란드 사람의 왕"을, <b>사회당</b>은 "왕 없는 공화국"을 외친다. 베를린의 대사는 둘 다 못마땅하다']],
+  desc:'1936년, 폴란드 왕국. 독일과 오스트리아가 만든 왕국에 20년째 왕이 없다. 섭정 위원회의 친독파가 정부를 쥐고, 국민민주당과 사회당과 농민당이 의회에서 맞선다. 베를린 증권 붕괴가 바르샤바의 공장과 은행을 흔든다',
+  short:'6개 지방 · 섭정 입헌왕정 · 왕 없는 왕국'});
+
+HSET({id:'cp_ukraine1936', set:'central', cc:'UKH', home:'UKR', lands:['UKR'], year:1936, title:'헤트만국', name:'우크라이나국',
+  label:'🌻 우크라이나국 — 1936년 헤트만국', era:'modern', form:'PRES', regime:'AUTH', names:{imp:1}, culture:'sl', media:25, fair:0.35, partyAge:18,
+  units:_UA.filter(u=>u[0]!=='갈리치아'), popK:0.7, traits:{'*':{urban:0.25, wealth:0.5, ind:'farm'}, '키예프':{urban:0.5, ind:'gov'}, '돈바스':{urban:0.5, ind:'mine'}, '노보로시야':{urban:0.4}},
+  con:{fundLaw:'private', method:'PR', lowerSeats:250, threshold:0, term:4, senate:'APPOINTED', senSeats:60, senPower:0.7, presTerm:7},
+  eraX:{economy:35, growth:1, unemp:9, infl:8, gini:0.55, polz:68, stability:32, corruption:60, urban:27, media:25, dem:18, mil:65, regionalism:0.55, tax:0.1, welfare:0.02, debt:0.4, trust:0.3, tribalism:0.7, radical:0.6, polInterest:0.55},
+  parties:[['헤트만 정부파',0.26,'#1F3A93',0.5,0.8,-0.3,0.6,{since:18, org:0.65}],
+    ['곡물 지주 연합',0.12,'#D4AC0D',0.8,0.6,-0.4,0.4,{since:18, org:0.55, turf:['폴타바','포돌리아','노보로시야']}],
+    ['우크라이나 민족민주',0.16,'#F1C40F',0.2,0.2,0.3,0.9,{since:20, org:0.5, turf:['키예프','볼히니아']}],
+    ['사회혁명당',0.18,'#E74C3C',-0.6,-0.2,0.6,0.5,{since:30, org:0.55, turf:['체르니히우','폴타바','하르키우']}],
+    ['흑기 아나키스트(마흐노 계열)',0.1,'#111111',-1,-0.9,0.9,-0.3,{since:18, org:0.4, turf:['드니프로','노보로시야']}],
+    ['러시아계 연합',0.1,'#2E86C1',0.2,0.5,0.2,-0.7,{since:18, org:0.45, turf:['돈바스','하르키우','크림']}],
+    ['볼셰비키 지하',0.05,'#B71C1C',-1,0.3,0.8,-0.5,{since:18, org:0.35, turf:['돈바스']}],
+    ['크림 타타르 쿠룰타이',0.03,'#16A085',0,0.5,0.4,-0.8,{since:19, org:0.4, turf:['크림']}]],
+  foreign:[['DEU','독일 제국',0.95,0.5,'ally','FLAWED'],['POL','폴란드 왕국',0.18,-0.2,''],['RUS','러시아 공화국',0.5,-0.6,'rival','FLAWED'],['ROU','루마니아 왕국',0.2,0,''],['HUN','오스트리아-헝가리',0.6,0.2,''],['BLR','백루테니아(보호국)',0.06,0.1,'']],
+  chron:['1918년, 갈림길: 독일이 헤트만국을 세운다. 브레스트-리토프스크 조약이 영원해진다','1920년, 흑기 아나키스트의 자유 지역이 드니프로 하류에서 3년을 버티다 꺾인다','1928년, 토지 개혁이 지주 연합의 반대로 무산된다',
+    '1933년, 돈바스 광부 파업','1936년, 베를린 증권 붕괴. 독일 차관이 끊길까 키예프가 떤다'],
+  news:[[4,'sev2','<b>1936년, 키예프.</b> 늙은 헤트만이 후계자를 정하지 않았다. 독일 대사관과 지주 연합과 민족민주파가 저마다 후보를 민다'],
+    [3,'norm','드니프로 강 하류에서 검은 깃발이 다시 보인다는 보고가 올라왔다. <b>흑기 아나키스트</b>는 "땅은 일하는 자에게"를 외친다']],
+  desc:'1936년, 우크라이나국. 독일이 세운 헤트만 체제는 곡물 지주와 독일 차관 위에 서 있다. 사회혁명당은 토지 개혁을, 민족민주파는 진짜 독립을, 드니프로 하류의 흑기 아나키스트는 국가 자체의 폐지를 외친다. 베를린의 증권 붕괴가 키예프로 번진다',
+  short:'10개 관구 · 권위주의 헤트만 체제 · 아나키스트의 땅'});
+
+HSET({id:'cp_russia1936', set:'central', cc:'RRP', home:'RUS', lands:['RUS'], year:1936, title:'브레스트의 굴욕 18년', name:'러시아 공화국',
+  label:'🐻 러시아 공화국 — 1936년 브레스트의 굴욕 18년', era:'modern', form:'PRES', regime:'FLAWED', names:{imp:0.8, soviet:0.2}, culture:'ru', media:35, fair:0.45, partyAge:18,
+  units:[['모스크바',['RU-MOW','RU-MOS']],['페트로그라드',['RU-SPE','RU-LEN','RU-NGR','RU-PSK']],['북방',['RU-ARK','RU-VLG','RU-KR','RU-MUR','RU-KO','RU-NEN']],['중앙 공업지대',['RU-TVE','RU-YAR','RU-KOS','RU-IVA','RU-VLA','RU-RYA','RU-TUL','RU-KLU','RU-SMO']],
+    ['흑토 지대',['RU-BRY','RU-ORL','RU-KRS','RU-BEL','RU-VOR','RU-LIP','RU-TAM','RU-PNZ']],['볼가',['RU-NIZ','RU-KIR','RU-CU','RU-ME','RU-MO','RU-ULY','RU-SAM','RU-SAR','RU-TA']],['돈과 쿠반',['RU-ROS','RU-KDA','RU-STA','RU-AD','RU-VGG','RU-AST','RU-KL']],
+    ['북카프카스',['RU-KC','RU-KB','RU-SE','RU-IN','RU-CE','RU-DA']],['우랄',['RU-PER','RU-UD','RU-BA','RU-ORE','RU-SVE','RU-CHE','RU-KGN']],['서시베리아',['RU-TYU','RU-KHM','RU-YAN','RU-OMS','RU-NVS','RU-TOM','RU-KEM','RU-AL','RU-ALT']],
+    ['동시베리아와 극동',['RU-KYA','RU-KK','RU-TY','RU-IRK','RU-BU','RU-ZAB','RU-SA','RU-AMU','RU-YEV','RU-KHA','RU-PRI','RU-SAK','RU-MAG','RU-KAM','RU-CHU']]],
+  popK:0.68, traits:{'*':{urban:0.3, wealth:0.5, ind:'farm'}, '모스크바':{urban:0.7, wealth:0.9, ind:'gov'}, '페트로그라드':{urban:0.7, ind:'tech'}, '중앙 공업지대':{ind:'tech', urban:0.4}, '우랄':{ind:'mine'}},
+  con:{fundLaw:'private', method:'PR', lowerSeats:450, threshold:0, term:4, senate:'APPOINTED', senSeats:100, senPower:0.5, presTerm:6},
+  eraX:{economy:35, growth:3, unemp:10, infl:12, gini:0.5, polz:72, stability:30, corruption:60, urban:30, media:35, dem:30, mil:70, regionalism:0.55, tax:0.12, welfare:0.03, debt:0.6, trust:0.25, tribalism:0.75, radical:0.7, polInterest:0.6},
+  parties:[['사회혁명당 우파',0.2,'#E74C3C',-0.3,0.3,0.4,0.6,{since:35, org:0.6, turf:['볼가','흑토 지대']}],
+    ['입헌민주당(카데트)',0.12,'#D4A017',0.5,-0.3,-0.2,0.4,{since:31, org:0.5, turf:['모스크바','페트로그라드']}],
+    ['백군 장교 연합',0.16,'#4E5B31',0.4,0.9,0.4,1.0,{since:18, org:0.6, turf:['돈과 쿠반','서시베리아']}],
+    ['러시아 파시스트 연합',0.1,'#111111',0.1,0.95,0.8,1.0,{since:8, org:0.45, turf:['동시베리아와 극동','모스크바']}],
+    ['멘셰비키',0.12,'#C0392B',-0.6,-0.3,0.2,0.1,{since:33, org:0.5, unionBacked:true, turf:['페트로그라드','중앙 공업지대']}],
+    ['볼셰비키 지하',0.12,'#8E1B1B',-1,0.3,0.8,-0.2,{since:33, org:0.55, turf:['중앙 공업지대','우랄','페트로그라드']}],
+    ['아나키스트 연맹',0.06,'#333333',-1,-0.9,0.9,-0.5,{since:30, org:0.3, turf:['우랄','볼가']}],
+    ['무슬림 연합',0.06,'#1E8449',0,0.6,0.3,-0.6,{since:30, org:0.45, turf:['볼가','북카프카스','우랄']}],
+    ['시베리아 지역주의',0.06,'#16A085',0.2,0,0.4,-0.6,{since:20, org:0.4, turf:['서시베리아','동시베리아와 극동']}]],
+  foreign:[['UKR','우크라이나국',0.3,-0.6,'rival claim'],['BLR','백루테니아(보호국)',0.06,-0.4,'claim'],['FIN','핀란드 왕국',0.12,-0.3,''],['EST','연합 발트 공국',0.08,-0.4,'claim'],['LVA','연합 발트 공국',0.08,-0.4,''],['KAZ','알라시 오르다',0.1,-0.1,''],['GEO','조지아 왕국',0.06,-0.2,''],['CHN','청(복원)',0.4,0,''],['MNG','몽골',0.06,0,'']],
+  chron:['1918년, 갈림길: 브레스트-리토프스크 조약이 깨지지 않는다. 우크라이나, 발트, 백루테니아, 핀란드가 독일의 보호국이 된다','1921년, 내전이 끝난다. 볼셰비키는 지하로, 백군 장교들은 군으로',
+    '1926년, 사회혁명당 정부가 토지 개혁을 반쯤 해낸다','1932년, 시베리아 대기근','1936년, 대선. "브레스트를 찢자"는 장교 연합 후보가 여론조사 1위다'],
+  news:[[4,'sev2','<b>1936년, 모스크바.</b> 대선 다섯 달 전. 백군 장교 연합의 후보가 붉은 광장 연설에서 "키예프는 러시아 도시"라고 했다. 베를린이 항의했다'],
+    [3,'norm','<b>사회혁명당</b>은 토지와 평화를, <b>카데트</b>는 헌법과 차관을, <b>파시스트 연합</b>은 복수를 말한다. 지하의 <b>볼셰비키</b>는 공장 평의회를 다시 짠다']],
+  desc:'1936년, 러시아 공화국. 브레스트-리토프스크의 굴욕 18년. 사회혁명당이 이끄는 공화국은 우크라이나와 발트를 독일에 내준 채 가난하다. 대선을 앞두고 복수를 외치는 백군 장교 연합과 러시아 파시스트가 치고 올라오고, 지하의 볼셰비키와 아나키스트가 공장을 노린다',
+  short:'11개 지방 · 결함 있는 민주주의 · 복수주의의 대선'});
+
+HSET({id:'cp_austria1936', set:'central', cc:'AUX', home:'AUT', lands:['AUT','SVN','HRV','ITA','CZE','POL','UKR','ROU'], from:'austria1907', regions:17, year:1936, title:'아우스글라이히 갱신', name:'오스트리아 제국',
+  label:'🎻 오스트리아 제국 — 1936년 아우스글라이히 갱신', era:'modern', form:'CONSTMON', regime:'FLAWED', names:{imp:1}, culture:'ah', media:45, fair:0.5, partyAge:40, structU:2,
+  popK:0.95, traits:{'*':{urban:0.4, wealth:0.75}, '빈':{urban:0.95, wealth:1.2, ind:'gov'}, '보헤미아':{urban:0.5, wealth:0.95, ind:'tech'}, '동갈리치아':{urban:0.2, wealth:0.45, ind:'farm'}, '부코비나':{urban:0.2, wealth:0.45, ind:'farm'}},
+  con:{fundLaw:'private', method:'FPTP', lowerSeats:516, threshold:0, term:6, senate:'APPOINTED', senSeats:170, senPower:0.6},
+  eraX:{economy:60, growth:-1, unemp:10, infl:4, gini:0.5, polz:70, stability:35, corruption:45, urban:42, media:45, dem:38, mil:55, regionalism:0.75, tax:0.12, welfare:0.04, debt:0.7, trust:0.32, tribalism:0.8, radical:0.55, polInterest:0.6},
+  king:{name:'오토 1세', house:'합스부르크로트링겐 가문', gen:3, age:24, compet:0.6, reform:0.7, cruel:0.1},
+  parties:[['기독교사회당',0.2,'#000000',0.3,0.7,0,0.3,{since:45, org:0.65, turf:['니더외스터라이히','오버외스터라이히','티롤']}],
+    ['사회민주노동당',0.2,'#C0392B',-0.6,-0.3,0.2,-0.2,{since:47, org:0.75, unionBacked:true, turf:['빈','보헤미아','모라비아']}],
+    ['범게르만 민족당',0.1,'#2C3E50',0.3,0.8,0.6,1.0,{since:50, org:0.5, turf:['보헤미아','슈타이어마르크','케른텐']}],
+    ['체코 국민사회당',0.12,'#2E86C1',-0.2,0.1,0.5,-0.8,{since:39, org:0.6, turf:['보헤미아','모라비아']}],
+    ['폴란드 클럽',0.1,'#E6E6E6',0.3,0.5,-0.1,-0.6,{since:60, org:0.6, turf:['서갈리치아','동갈리치아']}],
+    ['우크라이나 민족민주',0.07,'#F1C40F',0,0.3,0.4,-0.8,{since:37, org:0.5, turf:['동갈리치아','부코비나']}],
+    ['연방주의 개혁파(대공 서클)',0.12,'#8E44AD',0.2,-0.2,-0.1,-0.4,{since:30, org:0.5, turf:['빈','연안주','크라인']}],
+    ['남슬라브 연합',0.09,'#16A085',0,0.4,0.3,-0.8,{since:30, org:0.5, turf:['크라인','달마티아','연안주']}]],
+  foreign:[['DEU','독일 제국',0.95,0.6,'ally','FLAWED'],['HUN','헝가리 왕국',0.5,-0.1,'rival','FLAWED'],['ITA','이탈리아(사회주의 공화국)',0.35,-0.5,'','REV'],['CHE','스위스 연방',0.12,0,'','LIBDEM'],['ROU','루마니아 왕국',0.2,-0.2,''],['SRB','세르비아(보호국)',0.1,0.2,''],['UKR','우크라이나국',0.3,0,'']],
+  chron:['1918년, 갈림길: 이긴 쪽에 선 이중제국은 무너지지 않는다. 대신 이탈리아에서 혁명이 난다','1916년부터 카를 황제가 개혁을 미루다 1922년 세상을 뜬다','1930년, 소년 황제 오토 1세의 섭정기가 끝난다',
+    '1934년, 부다페스트 의회가 아우스글라이히 갱신을 거부하겠다고 위협한다','1936년, 10년마다 돌아오는 아우스글라이히 갱신. 젊은 황제는 연방제 개혁안을 품고 있다'],
+  news:[[4,'sev2','<b>1936년, 빈.</b> 아우스글라이히 갱신 협상이 결렬 직전이다. 24세 황제 오토 1세가 대공 서클의 "다뉴브 연방" 초안을 책상 위에 올려 두었다'],
+    [3,'norm','<b>체코 국민사회당</b>과 <b>남슬라브 연합</b>은 연방제에 찬성, <b>범게르만 민족당</b>과 헝가리 귀족들은 결사 반대다']],
+  desc:'1936년, 이긴 이중제국의 시험. 10년마다 돌아오는 아우스글라이히 갱신을 헝가리가 거부하겠다고 위협하고, 젊은 황제는 민족마다 자치를 주는 연방제를 품고 있다. 제국의회에서는 기독교사회당과 사회민주당, 체코와 폴란드와 남슬라브의 민족 정당이 각자의 계산을 한다',
+  short:'17개 왕관령 · 입헌왕정 · 연방제 개혁 대 이중제국 수호'});
+
+HSET({id:'cp_ottoman1936', set:'central', cc:'OTX', home:'TUR', lands:['TUR','GRC','BGR','MKD','ALB','KOS','SRB','MNE','SYR','JOR','LBN','ISR','PSX','IRQ','KWT','SAU','YEM','LBY'], from:'ottoman1908', regions:29, year:1936, title:'승리한 술탄국', name:'오스만 제국',
+  label:'🌙 오스만 제국 — 1936년 승리한 술탄국', era:'modern', form:'CONSTMON', regime:'FLAWED', names:{imp:1}, culture:'tk', media:30, fair:0.4, partyAge:28, structU:2,
+  king:{name:'압뒬메지드 2세', house:'오스만 가문', gen:37, age:68, compet:0.5, reform:0.5, cruel:0.2},
+  popK:0.5, traits:{'*':{urban:0.2, wealth:0.45, ind:'farm'}, '이스탄불':{urban:0.85, wealth:1.0, ind:'gov'}, '바그다드':{urban:0.35}, '모술':{ind:'mine'}, '바스라':{ind:'mine'}},
+  con:{fundLaw:'private', method:'FPTP', lowerSeats:300, threshold:0, term:4, senate:'APPOINTED', senSeats:60, senPower:0.6},
+  eraX:{economy:30, growth:2, unemp:8, infl:6, gini:0.55, polz:62, stability:38, corruption:62, urban:22, media:30, dem:28, mil:70, regionalism:0.75, tax:0.1, welfare:0.02, debt:0.6, trust:0.3, tribalism:0.75, radical:0.5, polInterest:0.5},
+  parties:[['통일진보위원회',0.3,'#C0392B',0,0.7,0.2,0.9,{since:47, org:0.75}],
+    ['자유연합(분권파)',0.16,'#2980B9',0.5,-0.2,-0.1,-0.2,{since:25, org:0.5, turf:['이스탄불','아이든']}],
+    ['아랍 자치 협회',0.16,'#27AE60',0,0.4,0.5,-0.8,{since:23, org:0.5, turf:['시리아(다마스쿠스)','베이루트','바그다드','알레포']}],
+    ['이슬람 연합',0.12,'#1E8449',0,0.9,0.3,0.3,{since:30, org:0.55, turf:['코니아','히자즈','예멘']}],
+    ['아르메니아 혁명연맹',0.05,'#E67E22',-0.3,0.2,0.4,-0.9,{since:46, org:0.5, turf:['비틀리스와 반','에르주룸']}],
+    ['쿠르드 부족 연합',0.06,'#F1C40F',0,0.7,0.3,-0.8,{since:20, org:0.4, turf:['마무레툴아지즈와 디야르바크르','모술']}],
+    ['범투란 청년회',0.08,'#2C3E50',0.1,0.8,0.6,1.0,{since:20, org:0.45, turf:['앙카라','시바스']}],
+    ['오스만 사회주의당',0.04,'#8E1B1B',-0.8,-0.3,0.6,-0.2,{since:26, org:0.35, turf:['셀라니크','이스탄불']}],
+    ['루멜리아 민족 연합',0.03,'#9B59B6',0,0.4,0.4,-0.8,{since:20, org:0.35, turf:['셀라니크','마나스트르','코소보']}]],
+  foreign:[['GRC','그리스 왕국',0.15,-0.3,'claim'],['BGR','불가리아 차르국',0.2,0.4,'ally'],['IRN','페르시아(카자르)',0.2,-0.1,''],['EGY','이집트(영국 철수 뒤)',0.25,-0.2,''],['SAU','나지드 토후국',0.1,-0.5,'rival']],
+  chron:['1918년, 갈림길: 팔레스타인 전선이 버틴다. 동맹국의 승리로 아랍 지방이 제국에 남는다','1920년, 이집트와 키프로스가 다시 술탄의 깃발 아래 들어온다는 협상(결렬)','1926년, 통일진보위원회 삼두의 마지막이 죽는다',
+    '1931년, 다마스쿠스와 베이루트에서 아랍 자치 요구 시위','1936년, 바그다드 철도 완공 10년. 모술 유전의 돈이 이스탄불로만 흘러간다는 불만이 아랍 지방을 덮는다'],
+  news:[[4,'sev2','<b>1936년, 이스탄불.</b> 의회가 아랍 지방 자치법을 다시 상정했다. <b>통일진보위원회</b>는 "제국은 하나"를, <b>아랍 자치 협회</b>는 "하나지만 같지 않다"를 외친다'],
+    [3,'norm','모술 유전 노동자들이 처음으로 파업했다. 쿠르드 부족장과 아랍 상인과 튀르크 관리가 같은 협상장에 앉았다']],
+  desc:'1936년, 이긴 쪽에 선 오스만 제국. 아랍 지방을 지켰고 바그다드 철도와 모술의 석유를 쥐었다. 통일진보위원회가 의회를 쥐고, 분권파 자유연합과 아랍 자치 협회와 이슬람 연합이 맞선다. 승리가 제국을 붙들었지만, 그 안의 민족들은 같은 몫을 받지 못한다',
+  short:'29개 빌라예트 · 입헌 술탄국 · 아랍 자치 대 제국 통합'});
+
+HSET({id:'cp_usa1936', set:'central', cc:'USK', home:'USA', lands:['USA'], year:1936, title:'두 번째 내전 전야', name:'미국',
+  label:'⭐ 미국 — 1936년 두 번째 내전 전야', era:'modern',
+  minority:{name:'흑인', share:0.097, excl:0.7, host:0.85, lean:{'민주당':1.5}, reg:{'뉴잉글랜드':0.012,'뉴욕':0.033,'중부 대서양':0.065,'오대호':0.038,'평원':0.025,'남부 대서양':0.30,'플로리다':0.294,'딥사우스':0.28,'텍사스':0.125,'산악':0.01,'캘리포니아':0.014,'태평양 북서부':0.005}}, form:'PRES', regime:'FLAWED', names:{anglo:1}, culture:'en', media:60, fair:0.55, partyAge:80,
+  units:_US12, popK:0.4, traits:{'*':{urban:0.55, wealth:0.9, ind:'tech'}, '딥사우스':{urban:0.3, wealth:0.55, ind:'farm'}, '뉴욕':{urban:0.9, wealth:1.2}, '평원':{ind:'farm', urban:0.35}, '오대호':{ind:'tech', urban:0.65}},
+  con:{fundLaw:'private', method:'FPTP', lowerSeats:435, threshold:0, term:2, senate:'POPULAR', senSeats:96, senPower:0.9, presTerm:4},
+  eraX:{economy:70, growth:-3, unemp:22, infl:-2, gini:0.5, polz:75, stability:28, corruption:40, urban:56, media:60, dem:50, mil:40, regionalism:0.6, tax:0.12, welfare:0.03, debt:0.4, trust:0.25, tribalism:0.6, radical:0.75, polInterest:0.7},
+  parties:[['민주당',0.28,'#2E86C1',-0.1,0.3,0,0.4,{since:108, org:0.65, turf:['딥사우스','남부 대서양','뉴욕']}],
+    ['공화당',0.24,'#E74C3C',0.6,0.4,-0.3,0.4,{since:82, org:0.65, turf:['뉴잉글랜드','중부 대서양','평원']}],
+    ['미국 생디칼리스트 연합',0.18,'#8E1B1B',-0.9,-0.4,0.8,-0.2,{since:15, org:0.65, unionBacked:true, turf:['오대호','태평양 북서부','중부 대서양']}],
+    ['미국 우선(포퓰리스트)',0.16,'#2C3E50',-0.2,0.8,0.9,0.9,{since:5, org:0.5, turf:['딥사우스','텍사스','평원']}],
+    ['세계산업노동자(IWW)',0.05,'#111111',-1,-0.9,0.9,-0.4,{since:31, org:0.4, turf:['태평양 북서부','산악']}],
+    ['농민노동당',0.06,'#6B8E23',-0.5,0,0.6,0.2,{since:18, org:0.45, turf:['평원']}],
+    ['서부 연방주의자',0.03,'#16A085',0.3,-0.2,0.3,-0.4,{since:4, org:0.35, turf:['캘리포니아','태평양 북서부']}]],
+  foreign:[['CAN','캐나다(망명 브리튼 왕실)',0.35,0.3,'','FLAWED'],['MEX','멕시코 합중국',0.2,-0.1,'','FLAWED'],['CUB','쿠바',0.06,0,'','AUTH']],
+  chron:['1917년, 갈림길: 짐머만 전보가 공개되지 않는다. 미국은 끝내 참전하지 않는다','1925년, 유럽 혁명 소식에 미국 노동운동이 급진화된다','1929년, 대공황. 실업자가 네 명에 하나',
+    '1933년, 디트로이트 자동차 파업이 군대와 충돌한다','1936년, 대선. 생디칼리스트와 포퓰리스트 둘 다 "선거가 마지막일지도 모른다"고 말한다'],
+  news:[[5,'sev3','<b>1936년, 워싱턴.</b> 대선 일곱 달 전. 실업률 22%. 디트로이트의 <b>생디칼리스트 연합</b>과 루이지애나의 <b>미국 우선</b>이 같은 날 각자의 행진을 열었다'],
+    [3,'norm','민주당과 공화당 지도부가 처음으로 비공개 회동을 했다. 의제는 하나, "그들 둘 중 하나가 이기면"']],
+  desc:'1936년, 참전하지 않은 미국. 대공황이 깊어지는 가운데 두 대정당은 힘을 잃고, 노동조합에서 자란 생디칼리스트 연합과 남부에서 자란 미국 우선 포퓰리스트가 대선을 노린다. 세계산업노동자와 농민노동당, 서부 연방주의자까지. 두 번째 내전의 냄새가 난다',
+  short:'12개 권역 · 결함 있는 민주주의 · 생디칼리스트 대 포퓰리스트'});
+
+// ════════════════════ 🇨🇳 중화인민공화국 2026 ════════════════════
+HSET({id:'prc2026', cc:'CN', home:'CHN', lands:['CHN'], year:2026, title:'21차 당대회 전야', name:'중화인민공화국',
+  label:'🇨🇳 중화인민공화국 — 2026년 21차 당대회 전야', era:'today', form:'PRES', regime:'ONE', names:{soviet:0.5, generic:0.5}, culture:'zh', media:10, fair:0.1, partyAge:70, structU:4,
+  units:[['베이징',['CN-BJ']],['톈진',['CN-TJ']],['허베이',['CN-HE']],['산시(山西)',['CN-SX']],['내몽골',['CN-NM']],['랴오닝',['CN-LN']],['지린',['CN-JL']],['헤이룽장',['CN-HL']],['상하이',['CN-SH']],['장쑤',['CN-JS']],['저장',['CN-ZJ']],
+    ['안후이',['CN-AH']],['푸젠',['CN-FJ']],['장시',['CN-JX']],['산둥',['CN-SD']],['허난',['CN-HA']],['후베이',['CN-HB']],['후난',['CN-HN']],['광둥',['CN-GD']],['광시',['CN-GX']],['하이난',['CN-HI']],
+    ['충칭',['CN-CQ']],['쓰촨',['CN-SC']],['구이저우',['CN-GZ']],['윈난',['CN-YN']],['티베트',['CN-XZ']],['산시(陝西)',['CN-SN']],['간쑤',['CN-GS']],['칭하이',['CN-QH']],['닝샤',['CN-NX']],['신장',['CN-XJ']]],
+  popK:1.0, traits:{'*':{urban:0.6, wealth:0.75}, '베이징':{urban:0.9, wealth:1.4, ind:'gov'}, '상하이':{urban:0.9, wealth:1.45, ind:'tech'}, '광둥':{urban:0.75, wealth:1.15, ind:'tech'}, '장쑤':{urban:0.75, wealth:1.2, ind:'tech'}, '저장':{urban:0.72, wealth:1.2, ind:'tech'},
+    '구이저우':{urban:0.5, wealth:0.5, ind:'farm'}, '간쑤':{urban:0.5, wealth:0.45}, '티베트':{urban:0.35, wealth:0.5, ind:'farm'}, '신장':{urban:0.55, wealth:0.6, ind:'mine'}, '헤이룽장':{urban:0.65, wealth:0.55}, '산시(山西)':{ind:'mine'}},
+  con:{fundLaw:'public', method:'PR', lowerSeats:300, threshold:0, term:5, senate:'NONE', presTerm:5},
+  eraX:{economy:150, growth:4.6, unemp:5.2, infl:0.4, gini:0.47, polz:40, stability:62, corruption:45, urban:66, media:10, dem:5, mil:35, regionalism:0.45, tax:0.18, welfare:0.07, debt:0.9, trust:0.55, tribalism:0.65, radical:0.3, polInterest:0.35},
+  moment:{nextElection:20, govYears:13.5, g:4.6, u:5.2, i:0.4, approval:0.55},
+  parties:[['중앙 다수파(총서기 계열)',0.48,'#C0392B',-0.1,0.9,-0.3,0.8,{since:13, org:0.92, disc:0.9}],
+    ['경제 관료 실무파',0.14,'#D4AC0D',0.4,0.6,-0.4,0.4,{since:30, org:0.7, turf:['상하이','광둥','저장','장쑤']}],
+    ['지방 실무파',0.12,'#7B4A2A',0,0.7,0,0.4,{since:30, org:0.6, turf:['쓰촨','허난','후베이','산둥']}],
+    ['공청단 계열 잔존',0.07,'#E67E22',-0.2,0.5,0,0.3,{since:40, org:0.45, turf:['안후이','후난']}],
+    ['인민해방군 계열',0.08,'#4E5B31',0,0.9,0,1.0,{since:99, org:0.75}],
+    ['신좌파(공동부유)',0.05,'#8E1B1B',-0.7,0.7,0.4,0.6,{since:20, org:0.4, turf:['허베이','랴오닝','헤이룽장']}],
+    ['8개 민주당파(통일전선)',0.05,'#2E86C1',0.3,0.6,-0.7,0.4,{since:77, org:0.4, satOf:'중앙 다수파(총서기 계열)'}]],
+  leaders:{'중앙 다수파(총서기 계열)':'시진핑'},
+  foreign:[['TWN','대만(중화민국)',0.2,-0.5,'claim','LIBDEM'],['JPN','일본',0.5,-0.3,'','LIBDEM'],['KOR','대한민국',0.3,0,'','LIBDEM'],['PRK','조선민주주의인민공화국',0.12,0.3,'ally','ONE'],['RUS','러시아 연방',0.6,0.45,'ally','AUTH'],
+    ['IND','인도',0.55,-0.35,'rival','FLAWED'],['VNM','베트남',0.2,0,'','ONE'],['MNG','몽골',0.05,0.1,'','LIBDEM'],['KAZ','카자흐스탄',0.1,0.3,'','AUTH'],['PHL','필리핀',0.15,-0.3,'','FLAWED']],
+  chron:['1949년, 중화인민공화국 수립','1978년, 개혁개방','2012년, 18차 당대회. 총서기 교체','2018년, 헌법 개정으로 국가주석 연임 제한 폐지','2022년, 20차 당대회. 총서기 3기 시작',
+    '2025년, 4중전회. 15차 5개년 계획(2026~2030) 건의안 채택'],
+  news:[[4,'sev2','<b>2026년, 베이징.</b> 15차 5개년 계획 첫해. 전국인민대표대회가 "신품질 생산력"을 내건 계획을 통과시켰다'],
+    [3,'norm','이듬해 가을 21차 당대회를 앞두고 정치국 상무위원회의 다음 세대가 누구일지 아무도 공개적으로 말하지 않는다. 청년 실업과 부동산 침체가 지방 재정을 누른다']],
+  desc:'2026년, 중화인민공화국. 공산당 일당 체제에서 전국인민대표대회는 간접 선거로 뽑힌 대표들이 모인다. 총서기 3기 4년째, 2027년 21차 당대회를 앞두고 후계 구도는 공개되지 않았다. 당 안에서 중앙 다수파와 경제 관료, 지방 실무파, 군이 정책의 방향을 두고 줄다리기를 하고, 8개 민주당파는 통일전선 안의 합법 정당으로 남아 있다',
+  short:'31개 성급 행정구역 · 일당 체제 · 당내 계열 · 전인대'});
+
+// ════════════════════ 한국 고대·중세 (실제 역사) ════════════════════
+HSET({id:'goguryeo612', cc:'GOG', home:'PRK', lands:['PRK','CHN','KOR'], year:612, title:'살수대첩 전야', name:'고구려',
+  label:'🏯 고구려 — 612년 살수대첩 전야', era:'ancient', form:'ABSMON', regime:'AUTH', names:{samguk:1}, culture:'ko', media:4, fair:0.2, partyAge:300,
+  units:[['평양성',['KP-01','KP-02']],['남평양(황해)',['KP-05','KP-06']],['압록 상류',['KP-03','KP-04']],['국내성',['CN-JL']],['요동',['CN-LN']],['책성(동해안)',['KP-08','KP-09','KP-13','KP-10']],['비열홀(영서)',['KP-07']]],
+  pop:{'평양성':0.75,'남평양(황해)':0.55,'압록 상류':0.4,'국내성':0.6,'요동':0.75,'책성(동해안)':0.4,'비열홀(영서)':0.2},
+  traits:{'*':{urban:0.05, wealth:0.45, ind:'farm'}, '평양성':{urban:0.15, wealth:0.65, ind:'gov'}, '요동':{urban:0.08, wealth:0.55, ind:'mine'}, '책성(동해안)':{wealth:0.35}},
+  con:{fundLaw:'private', method:'PR', lowerSeats:60, threshold:0, term:5, senate:'APPOINTED', senSeats:20, senPower:0.7},
+  eraX:{economy:16, growth:0.4, unemp:5, infl:2, gini:0.6, polz:50, stability:52, corruption:40, urban:6, media:4, dem:6, mil:85, regionalism:0.6, tax:0.08, welfare:0.01, debt:0.05, trust:0.5, tribalism:0.85, radical:0.35, polInterest:0.3},
+  king:{name:'영양왕', house:'고씨(계루부)', gen:26, age:50, compet:0.7, reform:0.3, cruel:0.3},
+  estate:{mode:'serf', names:['승려','5부 귀족','평민 상층','민','노비'], modeLabel:'부(部) 귀족제', share:{'*':0.12}},
+  parties:[['왕실 계루부',0.26,'#6B2D8F',0.2,0.7,-0.2,0.7,{since:300, org:0.7, turf:['평양성']}],
+    ['5부 귀족 회의(대대로)',0.22,'#8E1B1B',0.5,0.8,-0.4,0.5,{since:200, org:0.6, turf:['평양성','국내성']}],
+    ['연씨 동부 귀족',0.14,'#2C3E50',0.3,0.8,0.2,0.8,{since:60, org:0.6, turf:['책성(동해안)','국내성']}],
+    ['무관파',0.14,'#4E5B31',0,0.7,0.3,1.0,{since:30, org:0.65, turf:['요동','압록 상류']}],
+    ['요동 성주 연합',0.1,'#7B4A2A',0.2,0.6,0.3,0.6,{since:100, org:0.5, turf:['요동']}],
+    ['승단',0.08,'#7F6A93',0,0.6,0,0.2,{since:240, org:0.45}],
+    ['말갈 부족 연맹',0.06,'#5B6B2F',-0.2,0.5,0.5,-0.8,{since:100, org:0.35, turf:['책성(동해안)','국내성']}]],
+  leaders:{'무관파':'을지문덕', '연씨 동부 귀족':'연태조'},
+  foreign:[['CHN','수',0.97,-0.8,'rival'],['KOR','신라와 백제',0.35,-0.4,''],['RUS','말갈 북부 부족들',0.06,0.1,''],['MNG','동돌궐',0.3,0.1,'']],
+  chron:['598년, 수 문제의 30만 대군이 요하를 건넜다가 장마와 역병으로 물러난다','607년, 고구려 사신이 동돌궐 계민가한의 장막에서 수 양제와 마주친다','611년, 수 양제가 탁군에 113만 대군을 모은다',
+    '612년 봄, 요동성 포위가 석 달째. 우중문과 우문술의 별동대 30만이 압록수를 건너 평양으로 향한다'],
+  news:[[5,'sev3','<b>612년, 평양성.</b> 수의 별동대 30만 5천이 압록수를 건넜다. 을지문덕이 거짓 항복을 청하러 적진에 다녀왔다. "적은 굶주렸다"'],
+    [3,'norm','<b>5부 귀족 회의</b>는 성 안의 농성을, <b>무관파</b>는 유인과 퇴로 차단을 주장한다. 살수(청천강) 상류의 둑에 사람들이 모인다']],
+  desc:'612년, 수 양제가 113만 대군으로 쳐들어온다. 요동성은 석 달째 버티고, 압록수를 건넌 별동대 30만이 평양을 노린다. 영양왕의 왕실과 5부 귀족, 동부의 연씨 가문, 을지문덕의 무관파가 전쟁과 그 뒤의 권력을 두고 계산한다',
+  short:'7개 지역 · 왕정 · 5부 귀족제 · 수의 침공'});
+
+HSET({id:'baekje371', cc:'BAE', home:'KOR', lands:['KOR','PRK'], year:371, title:'평양성 공격', name:'백제',
+  label:'🪷 백제 — 371년 근초고왕의 평양성 공격', era:'ancient', form:'ABSMON', regime:'AUTH', names:{samguk:1}, culture:'ko', media:3, fair:0.2, partyAge:300,
+  units:[['위례성(한성)',['KR-11']],['한산과 미추홀',['KR-41','KR-28']],['웅진(충남)',['KR-44','KR-30','KR-50']],['중원(충북)',['KR-43']],['완산(전북)',['KR-45']],['마한 남부(영산강)',['KR-46','KR-29']],['대방 옛 땅(황해)',['KP-05']]],
+  pop:{'위례성(한성)':0.25,'한산과 미추홀':0.35,'웅진(충남)':0.4,'중원(충북)':0.15,'완산(전북)':0.35,'마한 남부(영산강)':0.45,'대방 옛 땅(황해)':0.15},
+  traits:{'*':{urban:0.04, wealth:0.45, ind:'farm'}, '위례성(한성)':{urban:0.2, wealth:0.7, ind:'gov'}, '한산과 미추홀':{wealth:0.55}, '마한 남부(영산강)':{wealth:0.4}},
+  con:{fundLaw:'private', method:'PR', lowerSeats:50, threshold:0, term:5, senate:'APPOINTED', senSeats:16, senPower:0.7},
+  eraX:{economy:15, growth:0.6, unemp:4, infl:2, gini:0.58, polz:45, stability:58, corruption:38, urban:5, media:3, dem:6, mil:75, regionalism:0.65, tax:0.07, welfare:0.01, debt:0.03, trust:0.52, tribalism:0.8, radical:0.3, polInterest:0.25},
+  king:{name:'근초고왕', house:'부여씨', gen:13, age:55, compet:0.85, reform:0.6, cruel:0.3},
+  estate:{mode:'serf', names:['제관','8족 귀족','평민 상층','민','노비'], modeLabel:'좌평 귀족제', share:{'*':0.1}},
+  parties:[['왕실 부여씨',0.28,'#6B2D8F',0.3,0.7,-0.2,0.7,{since:300, org:0.75, turf:['위례성(한성)']}],
+    ['진씨 왕비족',0.18,'#8E1B1B',0.4,0.7,-0.4,0.4,{since:80, org:0.6, turf:['한산과 미추홀']}],
+    ['해씨 귀족',0.14,'#7B4A2A',0.4,0.8,-0.3,0.4,{since:200, org:0.55, turf:['웅진(충남)']}],
+    ['태자 무관파',0.14,'#4E5B31',0,0.7,0.3,0.9,{since:10, org:0.6, turf:['대방 옛 땅(황해)','한산과 미추홀']}],
+    ['마한 토착 세력',0.12,'#5B6B2F',-0.2,0.5,0.5,-0.8,{since:400, org:0.4, turf:['마한 남부(영산강)','완산(전북)']}],
+    ['낙랑·대방 유민 학자',0.07,'#1F6FB2',0.4,-0.2,-0.3,-0.3,{since:57, org:0.45, turf:['위례성(한성)']}],
+    ['바다 교역파(왜·동진)',0.07,'#D4AC0D',0.8,0,-0.3,-0.5,{since:30, org:0.45, turf:['한산과 미추홀','마한 남부(영산강)']}]],
+  leaders:{'태자 무관파':'근구수', '낙랑·대방 유민 학자':'고흥'},
+  foreign:[['PRK','고구려',0.55,-0.75,'rival'],['KOR','신라',0.2,0.1,''],['JPN','왜',0.25,0.5,'ally'],['CHN','동진',0.6,0.3,'']],
+  chron:['346년, 근초고왕 즉위','369년, 마한의 남은 소국들을 아우르고 가야 7국을 평정한다. 고구려 고국원왕의 2만 군을 치양에서 물리친다','369년, 왜에 칠지도를 보낸다',
+    '371년 겨울, 태자 근구수와 정병 3만이 평양성을 친다'],
+  news:[[5,'sev3','<b>371년 겨울, 평양성.</b> 고구려 고국원왕이 성 위에서 화살에 맞아 쓰러졌다. 근초고왕은 성을 함락하지 않고 군을 돌린다'],
+    [3,'norm','이듬해 동진에 사신을 보낼 채비를 한다. 박사 <b>고흥</b>이 나라의 역사 "서기"를 쓰기 시작했다는 소문이 위례성에 돈다']],
+  desc:'371년, 백제의 전성기. 근초고왕은 마한을 아우르고 가야를 누른 뒤 고구려 평양성을 쳐서 고국원왕을 쓰러뜨린다. 왕실 부여씨와 왕비족 진씨, 옛 귀족 해씨, 태자 근구수의 무관파, 마한 토착 세력이 커진 나라의 몫을 나눈다. 바다 건너 왜, 동진과의 교역이 위례성을 살찌운다',
+  short:'7개 지역 · 왕정 · 좌평 귀족제 · 전성기'});
+
+HSET({id:'silla553', cc:'SIL', home:'KOR', lands:['KOR'], year:553, title:'한강을 얻다', name:'신라',
+  label:'👑 신라 — 553년 한강을 얻다', era:'ancient', form:'ABSMON', regime:'AUTH', names:{samguk:1}, culture:'ko', media:3, fair:0.2, partyAge:300,
+  units:[['서라벌',['nm:w2:KOR:경주시','nm:w2:KOR:포항시','nm:w2:KOR:영천시','KR-31']],['사벌과 일선(경북 서부)',['nm:w2:KOR:상주시','nm:w2:KOR:문경시','nm:w2:KOR:예천군','nm:w2:KOR:구미시','nm:w2:KOR:김천시','nm:w2:KOR:칠곡군','nm:w2:KOR:성주군','nm:w2:KOR:고령군']],
+    ['고타(경북 북부)',['nm:w2:KOR:안동시','nm:w2:KOR:의성군','nm:w2:KOR:영주시','nm:w2:KOR:봉화군','nm:w2:KOR:영양군','nm:w2:KOR:청송군','nm:w2:KOR:영덕군','nm:w2:KOR:울진군']],['달구벌',['KR-27','nm:w2:KOR:경산시','nm:w2:KOR:청도군']],
+    ['금관(옛 가야)',['KR-26','nm:w2:KOR:김해시','nm:w2:KOR:양산시','nm:w2:KOR:밀양시','nm:w2:KOR:창원시','nm:w2:KOR:창녕군','nm:w2:KOR:함안군']],['하슬라(동해안)',['nm:w2:KOR:강릉시','nm:w2:KOR:삼척시','nm:w2:KOR:동해시','nm:w2:KOR:양양군','nm:w2:KOR:속초시','nm:w2:KOR:고성군(강원)']],
+    ['국원(충북)',['nm:w2:KOR:충주시','nm:w2:KOR:제천시','nm:w2:KOR:단양군','nm:w2:KOR:괴산군','nm:w2:KOR:음성군']],['신주(한강 하류)',['KR-11','nm:w2:KOR:하남시','nm:w2:KOR:광주시','nm:w2:KOR:성남시','nm:w2:KOR:남양주시','nm:w2:KOR:구리시','nm:w2:KOR:양평군','nm:w2:KOR:여주시','nm:w2:KOR:이천시']]],
+  pop:{'서라벌':0.35,'사벌과 일선(경북 서부)':0.25,'고타(경북 북부)':0.15,'달구벌':0.15,'금관(옛 가야)':0.25,'하슬라(동해안)':0.08,'국원(충북)':0.1,'신주(한강 하류)':0.15},
+  traits:{'*':{urban:0.04, wealth:0.45, ind:'farm'}, '서라벌':{urban:0.2, wealth:0.75, ind:'gov'}, '금관(옛 가야)':{wealth:0.55, ind:'mine'}, '신주(한강 하류)':{wealth:0.5}},
+  con:{fundLaw:'private', method:'PR', lowerSeats:50, threshold:0, term:5, senate:'APPOINTED', senSeats:16, senPower:0.8},
+  eraX:{economy:14, growth:0.8, unemp:4, infl:2, gini:0.62, polz:45, stability:58, corruption:35, urban:5, media:3, dem:5, mil:70, regionalism:0.55, tax:0.07, welfare:0.01, debt:0.03, trust:0.55, tribalism:0.85, radical:0.3, polInterest:0.25},
+  king:{name:'진흥왕', house:'김씨', gen:24, age:19, compet:0.85, reform:0.7, cruel:0.3},
+  estate:{mode:'serf', names:['승려','진골','6두품','평민','노비'], modeLabel:'골품제', share:{'*':0.1}},
+  parties:[['왕실 김씨(성골)',0.26,'#6B2D8F',0.2,0.7,-0.2,0.7,{since:200, org:0.75, turf:['서라벌']}],
+    ['진골 화백회의',0.24,'#8E1B1B',0.5,0.85,-0.4,0.6,{since:200, org:0.65, turf:['서라벌','달구벌']}],
+    ['가야계 귀족',0.12,'#D4AC0D',0.4,0.5,0.2,0.4,{since:21, org:0.5, turf:['금관(옛 가야)']}],
+    ['북방 원정 장군단',0.14,'#4E5B31',0,0.7,0.3,0.9,{since:10, org:0.6, turf:['신주(한강 하류)','국원(충북)','하슬라(동해안)']}],
+    ['불교 승단',0.12,'#7F6A93',0,0.6,0,0.4,{since:26, org:0.55, turf:['서라벌']}],
+    ['6두품 문사',0.06,'#1F6FB2',0.3,-0.2,0.3,0.2,{since:50, org:0.35, turf:['서라벌','사벌과 일선(경북 서부)']}],
+    ['토착 촌주 연합',0.06,'#5B6B2F',-0.2,0.5,0.4,-0.4,{since:300, org:0.35, turf:['고타(경북 북부)','사벌과 일선(경북 서부)']}]],
+  leaders:{'북방 원정 장군단':'거칠부', '가야계 귀족':'김무력'},
+  foreign:[['KOR','백제',0.45,-0.6,'rival'],['PRK','고구려',0.6,-0.6,''],['JPN','왜',0.25,-0.3,''],['CHN','북제·진',0.5,0.2,'']],
+  chron:['527년, 이차돈의 순교. 불교를 공인한다','532년, 금관가야가 항복한다. 마지막 왕 김구해의 아들들이 진골로 받아들여진다','545년, 거칠부가 국사를 편찬한다',
+    '551년, 백제와 손잡고 고구려를 쳐서 한강 상류 10군을 얻는다','553년 가을, 백제가 되찾은 한강 하류를 빼앗아 신주를 둔다. 같은 해 서라벌에 황룡사를 짓기 시작한다'],
+  news:[[5,'sev3','<b>553년, 서라벌.</b> 한강 하류에 신주를 두었다. 120년 동맹이 끝났다. 백제 성왕이 군사를 모은다는 첩보가 들어온다'],
+    [3,'norm','<b>화백회의</b>는 한강을 지킬 비용을 걱정하고, <b>가야계 귀족</b> 김무력은 관산성에서 백제를 막겠다고 나선다. 열아홉 살 왕은 황룡사 터를 둘러본다']],
+  desc:'553년, 신라가 한강을 얻었다. 백제와의 120년 동맹을 깨고 한강 하류를 빼앗아 신주를 두자, 백제 성왕이 복수를 준비한다. 열아홉 살 진흥왕 아래 진골 화백회의와 금관가야 왕족 출신 귀족, 북방 원정 장군단, 공인 26년째의 불교 승단이 커져 가는 나라를 다스린다. 이듬해 관산성 전투가 기다린다',
+  short:'8개 지역 · 왕정 · 골품제 · 한강을 둘러싼 백제와의 결전 전야'});
+
+HSET({id:'usilla687', cc:'USL', home:'KOR', lands:['KOR','PRK'], year:687, title:'9주 5소경', name:'신라(통일신라)',
+  label:'🛕 통일신라 — 687년 9주 5소경', era:'medieval', form:'ABSMON', regime:'AUTH', names:{samguk:0.7, court:0.3}, culture:'ko', media:5, fair:0.2, partyAge:300,
+  units:[['왕경(금성)',['nm:w2:KOR:경주시']],['상주',['nm:w2:KOR:상주시','nm:w2:KOR:문경시','nm:w2:KOR:예천군','nm:w2:KOR:구미시','nm:w2:KOR:김천시','nm:w2:KOR:칠곡군','nm:w2:KOR:성주군','nm:w2:KOR:고령군','nm:w2:KOR:안동시','nm:w2:KOR:의성군','nm:w2:KOR:영주시','nm:w2:KOR:봉화군','nm:w2:KOR:영양군','nm:w2:KOR:청송군','nm:w2:KOR:보은군','nm:w2:KOR:옥천군','nm:w2:KOR:영동군']],
+    ['양주',['KR-31','KR-26','KR-27','nm:w2:KOR:포항시','nm:w2:KOR:영천시','nm:w2:KOR:경산시','nm:w2:KOR:청도군','nm:w2:KOR:양산시','nm:w2:KOR:밀양시','nm:w2:KOR:김해시','nm:w2:KOR:창원시','nm:w2:KOR:창녕군','nm:w2:KOR:함안군']],
+    ['강주',['nm:w2:KOR:진주시','nm:w2:KOR:합천군','nm:w2:KOR:의령군','nm:w2:KOR:거창군','nm:w2:KOR:함양군','nm:w2:KOR:산청군','nm:w2:KOR:고성군(경남)','nm:w2:KOR:사천시','nm:w2:KOR:하동군','nm:w2:KOR:남해군','nm:w2:KOR:통영시','nm:w2:KOR:거제시']],
+    ['한주',['KR-11','KR-41','KR-28','nm:w2:KOR:충주시','nm:w2:KOR:제천시','nm:w2:KOR:단양군','nm:w2:KOR:음성군','nm:w2:KOR:진천군','nm:w2:KOR:괴산군','nm:w2:KOR:증평군','KP-05','KP-06']],
+    ['삭주',['nm:w2:KOR:춘천시','nm:w2:KOR:원주시','nm:w2:KOR:홍천군','nm:w2:KOR:횡성군','nm:w2:KOR:화천군','nm:w2:KOR:양구군','nm:w2:KOR:인제군','nm:w2:KOR:철원군','nm:w2:KOR:영월군','nm:w2:KOR:평창군','nm:w2:KOR:정선군']],
+    ['명주',['nm:w2:KOR:강릉시','nm:w2:KOR:삼척시','nm:w2:KOR:동해시','nm:w2:KOR:태백시','nm:w2:KOR:양양군','nm:w2:KOR:속초시','nm:w2:KOR:고성군(강원)','nm:w2:KOR:울진군','nm:w2:KOR:영덕군','KP-07']],
+    ['웅주',['KR-44','KR-30','KR-50','nm:w2:KOR:청주시']],['전주',['KR-45']],['무주',['KR-46','KR-29']]],
+  pop:{'왕경(금성)':0.6,'상주':0.6,'양주':0.65,'강주':0.45,'한주':0.8,'삭주':0.3,'명주':0.3,'웅주':0.55,'전주':0.45,'무주':0.55},
+  traits:{'*':{urban:0.05, wealth:0.5, ind:'farm'}, '왕경(금성)':{urban:0.5, wealth:1.0, ind:'gov'}, '양주':{wealth:0.6}, '한주':{wealth:0.55}},
+  con:{fundLaw:'private', method:'PR', lowerSeats:80, threshold:0, term:5, senate:'APPOINTED', senSeats:24, senPower:0.8},
+  eraX:{economy:20, growth:0.8, unemp:4, infl:2, gini:0.6, polz:48, stability:55, corruption:40, urban:7, media:5, dem:6, mil:55, regionalism:0.55, tax:0.08, welfare:0.01, debt:0.05, trust:0.5, tribalism:0.75, radical:0.35, polInterest:0.3},
+  king:{name:'신문왕', house:'김씨(무열왕계)', gen:31, age:35, compet:0.75, reform:0.75, cruel:0.5},
+  estate:{mode:'serf', names:['승려','진골','6두품','평민','노비'], modeLabel:'골품제', share:{'*':0.12}},
+  parties:[['무열왕계 왕실',0.28,'#6B2D8F',0.2,0.8,-0.2,0.6,{since:33, org:0.8, turf:['왕경(금성)']}],
+    ['진골 귀족(화백 잔존)',0.2,'#8E1B1B',0.5,0.8,-0.3,0.5,{since:300, org:0.6, turf:['왕경(금성)','양주']}],
+    ['집사부 관료',0.14,'#1F6FB2',0.2,0.6,-0.4,0.4,{since:36, org:0.6, turf:['왕경(금성)']}],
+    ['6두품 유학자',0.1,'#16A085',0.3,0,0.3,0.1,{since:50, org:0.4, turf:['왕경(금성)','상주']}],
+    ['불교 화엄 교단',0.1,'#7F6A93',0,0.5,0,0.3,{since:160, org:0.55}],
+    ['백제 유민',0.09,'#C0392B',-0.2,0.3,0.6,-0.8,{since:27, org:0.35, turf:['웅주','전주','무주']}],
+    ['고구려 유민',0.05,'#2C3E50',-0.1,0.4,0.6,-0.8,{since:19, org:0.3, turf:['한주','삭주']}],
+    ['9서당 군단',0.04,'#4E5B31',0,0.7,0.1,0.8,{since:4, org:0.6}]],
+  foreign:[['PRK','안동도호부와 말갈',0.15,-0.2,''],['CHN','당',0.95,-0.2,'rival'],['JPN','왜',0.25,-0.1,'']],
+  chron:['660년, 백제 멸망','668년, 고구려 멸망','676년, 기벌포에서 당 수군을 물리친다. 대동강 이남이 신라 땅이 된다','681년, 신문왕 즉위 직후 장인 김흠돌의 난. 진골 귀족 다수가 숙청된다',
+    '682년, 국학을 세운다','687년, 관료에게 녹읍 대신 관료전을 준다. 전국을 9주 5소경으로 나눈다'],
+  news:[[4,'sev2','<b>687년, 금성.</b> 9주 5소경이 완성됐다. 녹읍 대신 관료전을 받게 된 진골들의 집에 불이 늦게 꺼진다'],
+    [3,'norm','2년 뒤 신문왕은 녹읍을 아예 없앤다. 웅주와 전주의 <b>백제 유민</b>은 9서당에 편성될지, 세금만 낼지를 묻는다']],
+  desc:'687년, 삼국을 아우른 지 11년. 신문왕은 김흠돌의 난을 진압하며 진골 귀족을 꺾었고, 전국을 9주 5소경으로 나누고 관료에게 녹읍 대신 관료전을 준다. 무열왕계 왕실과 집사부 관료가 진골 귀족을 누르고, 6두품 유학자와 화엄 교단, 옛 백제와 고구려 유민이 새 질서 속 자리를 찾는다',
+  short:'9주와 왕경 · 왕정 · 골품제 · 왕권 강화기'});
+
+HSET({id:'joseon1575', cc:'JOS', home:'KOR', lands:['KOR','PRK'], from:'kr8', regions:8, year:1575, title:'동서 분당', name:'조선',
+  label:'🖌 조선 — 1575년 동서 분당', era:'earlymod', form:'ABSMON', regime:'AUTH', names:{joseon:0.6, court:0.4}, culture:'ko', media:12, fair:0.25, partyAge:60,
+  pop:{'경기도':1.5,'강원도':0.6,'충청도':1.4,'전라도':2.0,'경상도':2.6,'황해도':0.8,'평안도':0.9,'함경도':0.5},
+  traits:{'*':{urban:0.05, wealth:0.5, ind:'farm'}, '경기도':{urban:0.15, wealth:0.7, ind:'gov'}, '경상도':{wealth:0.55}, '함경도':{wealth:0.35}, '평안도':{ind:'mine'}},
+  con:{fundLaw:'private', method:'PR', lowerSeats:100, threshold:0, term:4, senate:'APPOINTED', senSeats:30, senPower:0.7},
+  eraX:{economy:24, growth:0.5, unemp:5, infl:2, gini:0.6, polz:62, stability:58, corruption:45, urban:8, media:12, dem:10, mil:25, regionalism:0.55, tax:0.07, welfare:0.02, debt:0.08, trust:0.45, tribalism:0.7, radical:0.4, polInterest:0.45},
+  king:{name:'선조', house:'전주 이씨', gen:14, age:23, compet:0.5, reform:0.4, cruel:0.4},
+  estate:{mode:'serf', names:['승려','양반','중인','상민','노비'], modeLabel:'양천제(노비 세습)', share:{'*':0.3}},
+  parties:[['동인(김효원 계열)',0.28,'#1F6FB2',0.2,0.6,0.2,0.4,{since:1, org:0.6, turf:['경상도']}],
+    ['서인(심의겸 계열)',0.26,'#C0392B',0.3,0.6,-0.1,0.4,{since:1, org:0.6, turf:['경기도','충청도']}],
+    ['조정파(이이 문인)',0.12,'#16A085',0.2,0.3,-0.2,0.3,{since:1, org:0.45, turf:['황해도','경기도']}],
+    ['외척 훈척 잔존',0.1,'#7B3F00',0.6,0.8,-0.5,0.3,{since:30, org:0.5, turf:['경기도']}],
+    ['왕실 종친',0.08,'#6B2D8F',0.3,0.8,-0.3,0.5,{since:180, org:0.45}],
+    ['북방 무반',0.08,'#4E5B31',0,0.7,0.2,0.8,{since:100, org:0.45, turf:['함경도','평안도']}],
+    ['남명 조식 문인(실천파)',0.08,'#D35400',-0.1,0.5,0.6,0.5,{since:10, org:0.4, turf:['경상도','전라도']}]],
+  leaders:{'동인(김효원 계열)':'김효원', '서인(심의겸 계열)':'심의겸', '조정파(이이 문인)':'이이'},
+  foreign:[['CHN','명',0.9,0.6,'ally'],['JPN','일본(센고쿠 말기)',0.55,-0.2,'rival'],['RUS','여진 부족들',0.15,-0.3,'']],
+  chron:['1545년, 을사사화. 외척 윤원형이 사림을 숙청한다','1565년, 문정왕후 사망. 외척 정치가 무너지고 사림이 조정에 돌아온다','1567년, 선조 즉위. 사림의 시대가 열린다',
+    '1572년, 이조전랑 자리를 두고 김효원과 심의겸의 반목이 시작된다','1575년, 사림이 동인과 서인으로 갈라선다. 이이가 둘을 화해시키려 하지만 실패한다'],
+  news:[[4,'sev2','<b>1575년, 한성.</b> 이조전랑 자리 하나가 조정을 둘로 갈랐다. 김효원의 집이 도성 동쪽 건천동에, 심의겸의 집이 서쪽 정동에 있어 사람들은 <b>동인</b>, <b>서인</b>이라 부른다'],
+    [3,'norm','<b>이이</b>가 "둘 다 옳고 둘 다 그르다"며 두 사람을 지방으로 내보내자고 청했다. 왕은 받아들였지만, 갈라진 선비들은 돌아오지 않는다']],
+  desc:'1575년, 조선 사림이 동인과 서인으로 갈라선다. 외척 정치가 끝나고 사림의 세상이 왔지만, 인사권을 쥔 이조전랑 자리를 두고 김효원과 심의겸이 맞서며 붕당 정치가 시작된다. 이이는 조정에 나서고, 외척 잔존 세력과 종친, 북방 무반이 그 틈을 본다. 17년 뒤 임진년의 전쟁이 온다',
+  short:'8도 · 왕정 · 양천제 · 붕당의 시작'});
 class Sim {
   // ════════ 공통 헬퍼 ════════
   // 40여 개 모듈에서 반복되던 표현을 한곳에 모은다.
@@ -5327,6 +6256,7 @@ class Sim {
     }
     this.region[i]=reg;
     if(this._minReg && this.minority && this.minority.length===N) this.minority[i]= parent>=0? this.minority[parent] : (rnd()<this._minReg[reg]? 1 : 0);   // 소수 집단 — 부모에게서
+    if(this._xenoOn && this._xenoOn()) this._xenoBirth(i, parent, reg);   // 지역 정서 — 옅게 물려받는다(10-xeno.js)
     const RT=REGION_TRAITS[reg];
     this.culture[i] = parent>=0 ? this.culture[parent]
       : clamp(Math.round(reg/NREG*NCUL + gauss(0,0.8)),0,NCUL-1);
@@ -5656,7 +6586,9 @@ class Sim {
     AXIS_LR[3]=T.lrTrib; AXIS_LR[4]=T.lrResent; AXIS_LR[5]=T.lrTrust; }
   lrRaw(cent){ let x=0; for(let k=0;k<6;k++)x+=cent[k]*AXIS_LR[k]; return x; }
   lr(cent){ return this.lrRaw(cent) - (this.lrMid||0); }
-  partyDist(cent, p){ let d=0; for(let k=0;k<6;k++){const x=cent[k]-p.cent[k]; d+=x*x;} return Math.sqrt(d); }
+  // 정당 거리 — 역사의 침전으로 시민이 정당 곁에 모이면 성향 눈금이 줄어 같은 정당들이 z로 더 멀어 보인다. _distK(침전 전후 정당 사이 평균 거리 비)로 나눠
+  // 연정 한계·창당·노조·분당 같은 거리 문턱이 예전 눈금으로 돌게 한다(투표는 시민-정당 거리를 따로 계산하므로 영향 없음)
+  partyDist(cent, p){ let d=0; for(let k=0;k<6;k++){const x=cent[k]-p.cent[k]; d+=x*x;} return Math.sqrt(d)/(this._distK||1); }
 
   // ════════ 계파(faction) 시스템 ════════
   // 정당 지지자를 당내 군집화 → 계파 발생. 지배 계파가 당 노선을 끌어당김.
@@ -5803,6 +6735,7 @@ class Sim {
     {fn:'_sysNameCulture', every:12, save:['nameStyle','_nameBase','_histNames']},
     {fn:'stepParties', every:6}, {fn:'_sysAccommodate', every:6},
     {fn:'stepSchism', flag:'schismOn', save:['schisms','_schLog','_schSeq']},
+    {fn:'stepThirdCandidates', flag:'thirdCandOn', save:['_tc']},
     {fn:'_sysWar', every:12, save:['milZones','pendingOcc','regVoteW','origin','_originNames','_natPop','_cuSeed','_lostFrac','_customSpec']},   // 실제 이웃·점령지(10-war.js)
     {fn:'_sysValenceDecay', every:12, save:['_presPact']},
     {fn:'_sysGovRep', every:12, save:['govRep','_repKey','_repLead']},
@@ -5814,6 +6747,7 @@ class Sim {
     {fn:'_sysTurf'},
     {fn:'_sysGovBlocs', every:12, save:['govBlocs','concordance','satellitePrecedent']},
     {fn:'stepCamps', flag:'campsOn', save:['camps','_blocCulture','_hgKey','_hgMonths','_hgKeep','_govSig','_jlCycle','_jlElecN','minority','_minReg','minorityInfo']},
+    {fn:'stepXeno', flag:'xenoOn', save:['xeno','_xenoInfo','_xenoReg']},
     {fn:'_sysShock'},
     {fn:'_sysSatellites', every:1},
     {fn:'_sysFactionOrg', every:12}, {fn:'stepDerived'}, {fn:'stepReferendum'},
@@ -5827,7 +6761,7 @@ class Sim {
     {fn:'_sysBlocIntegrity', every:3},
     {fn:'_sysConcordance'},   // 합의제 — 매 틱 끝에 구성을 다시 적용
     {fn:'stepMedia', flag:'mediaOn'}, {fn:'stepDirectAction'}, {fn:'stepPoliticianLives', flag:'lifeOn'}, {fn:'stepAsymFederal'},
-    {fn:'stepPartyOrg'}, {fn:'stepSects', flag:'sectOn'}, {fn:'stepFeuds', flag:'feudOn'}, {fn:'stepDominance'},
+    {fn:'stepPartyOrg'}, {fn:'stepSects', flag:'sectOn'}, {fn:'stepFeuds', flag:'feudOn'}, {fn:'stepDominance'}, {fn:'stepPartyState'},
     {fn:'stepJudicialReview', flag:'reviewOn'}, {fn:'stepIntelligence', flag:'intelOn', save:['intel']}, {fn:'stepStats', flag:'statsOn', save:['stats']},
     {fn:'stepLabMode', flag:'labMode'}, {fn:'stepRegionalism', flag:'regioDynOn'}, {fn:'stepPrimaries', flag:'primaryOn'},
     {fn:'stepScandals', flag:'scandalArcOn'}, {fn:'stepMoney', flag:'moneyOn'}, {fn:'stepPartyTypes', flag:'partyTypeOn'},
@@ -6177,6 +7111,8 @@ class Sim {
       // 새 계파만 이름·색 부여 (계승된 건 유지)
       if(!f.name){ const used=new Set((p.factions||[]).map(x=>x.name).filter(Boolean));
         f.name=this._factionName(f.type, f.fid, used); f.color=FAC_COLORS[f.fid%FAC_COLORS.length]; }
+      // 인물 정당(페로의 개혁당, 루스벨트의 진보당) — 세운 사람이 살아 있는 동안 지배 계파의 얼굴은 그 사람이다
+      if(f===dom && p.personal && p.leader && !p.leader.dead && !p.leader.retired) f.leader=p.leader;
       // 리더: 이전 계파에서 계승, 없으면 신규 추대
       if(!f.leader){
         const prevF=prev.find(pf=>pf.fid===f.fid && pf.leader);
@@ -6499,10 +7435,13 @@ class Sim {
     }
   }
   stepParties(){
+    if(this.tick%12===6 && this._stepUnionParty) this._stepUnionParty();
     const clusters=this.kmeans();
     // (a) 신당 창당: 충분히 크고 정치 관심이 높은 군집 + 기존 정당과 멀 때
+    // 체제 — 일당제·군정에서는 새 정당을 합법적으로 세울 수 없다(불만은 당내 분파·지하로). 권위주의는 등록·탄압 때문에 어렵다
+    const regBan=['ONE','MIL'].includes(this.regime), regMul= this.regime==='AUTH'? 0.35 : 1;
     for(const c of clusters){
-      if(this.partyLock) break;
+      if(this.partyLock || regBan) break;
       if(c.share<0.10 || c.polInt<0.36) continue;
       if(!this.canCreateParty()) break;
       const near=this.parties.some(p=>this.partyDist(c.cent,p)<1.25);
@@ -6511,7 +7450,7 @@ class Sim {
       // 진입 장벽 — 선거제 이름이 아니라 유효 봉쇄선(사표 압력)에서. 소선거구 0.45 · 비례 0에 가깝다
       const T_=this.tune; const SF=clamp((this.effThreshold? this.effThreshold():20)/37.5,0,1); const sysBar=(T_.barFPTP??0.45)*SF;
       // 이탈층이 두꺼우면 신당의 토양이 비옥하다 (정당체계 이완 → 신당 등장)
-      const foundProb = 0.25 * (1 - sysBar*(this.con.duvergerStrength??1)) * (this.dealignBonus? this.dealignBonus() : 1);
+      const foundProb = 0.25 * (1 - sysBar*(this.con.duvergerStrength??1)) * (this.dealignBonus? this.dealignBonus() : 1) * regMul;
       if(this.parties.length>=3 && (this.tick-this.lastFound<48 || rnd()>foundProb)) continue;
       // 전략적 진입(콕스) — 당선 가망이 없으면 창당하지 않는다. 표본 유권자 가운데 기존 정당보다
       // 새 당이 더 가까운 비율(예상 지지)이 유효 봉쇄선의 절반에도 못 미치면 접는다. 약하게 태어나 곧 죽는 창당을 막는다.
@@ -7191,7 +8130,7 @@ class Sim {
     // 제도화 — 창당 1년이 지나 의석을 가진 도전 정당은 반짝 딱지를 뗀다(돌풍이 보통 속도로 식는다).
     // 지지자 일부가 그 당에 정당일체감을 갖기 시작한다(독일 대안처럼 자리 잡는 경로).
     // 비례 전용 졸업 — 자리 잡고(반짝 딱지 뗌) 지지가 10%를 넘은 비례 전용 정당은 지역구 후보도 낸다(위성정당은 예외)
-    for(const q of this.parties){ if(!q.listOnly || q.satellite || q.flash || q.id<0 || (q.support||0)<0.10) continue;
+    for(const q of this.parties){ if(!q.listOnly || q.satellite || q.flash || q.presVehicle || q.id<0 || (q.support||0)<0.10) continue;
       q.listOnly=false; this.pushNews(2,'norm',Sim._josa(`<b>${q.name}</b>, 지역구 후보도 낸다 — 비례 전용에서 전국 정당으로`)); }
     for(const q of this.parties){ if(!q.flash || q.id<0 || !(q.seats>0) || this.year()-(q.founded||0)<1) continue;
       q.flash=false; const RQ=this.rs('entry');
@@ -7979,6 +8918,56 @@ class Sim {
       if(cnt && agree===cnt) donors.push({key:l.key, name:l.name, funds:l.funds});
     }
     return donors.sort((a,b)=>b.funds-a.funds).slice(0,3);
+  }
+
+  // ── 노동조합의 정치 참여 ──
+  // 정치에 관심 있는 임금 노동자 중 경제 좌파(조직된 노동)가 두꺼운데 그들 가까이에 노동 정당이 없으면
+  // 노조가 직접 당을 세운다(영국 노동대표위원회 1900, 브라질 노동자당 1980, 폴란드 연대노조). 가까운 노동 정당이 이미 있으면
+  // 그 당과 손잡는다(노조 가맹·지지 선언 — 조직력이 붙는다). 해마다 한 번, 따로 쓰는 난수로
+  _stepUnionParty(){
+    if(this.partyLock || this.unionPartyOn===false || this.calYear()<1870 || ['ONE','MIL'].includes(this.regime)) return;
+    // 실패의 흉터 — 노조가 세운 당이 무너지면 흉터가 1.5 생기고, 해마다 5%씩 아문다(반감기 약 14년).
+    // 창당 확률은 1/(1+3×흉터): 막 무너진 직후엔 5.5분의 1, 20년 뒤엔 40%쯤으로 돌아온다. 두 번 무너지면 더 오래 간다
+    if(this._unionPid!=null && !this.parties.some(p=>p.id===this._unionPid)){ this._unionScar=(this._unionScar||0)+1.5; this._unionFell={name:this._unionPname, tick:this.tick}; this._unionPid=null;
+      this.chron(`노조가 세운 ${this._unionPname}, ${Math.max(1,Math.round((this.tick-(this._unionLast||0))/12))}년 만에 사라지다`); }
+    if(this._unionScar) this._unionScar*=0.95;
+    if(this._histNames && !((this.nameStyle||{}).imp>0) && !((this.nameStyle||{}).soviet>0)) return;   // 궁정·고대 사회(정당 이전 시대)엔 노조 정치가 없다
+    const R=this.rs('union'), v=new Float64Array(6), c=new Float64Array(6); let n=0, ad=0;
+    for(let i=0;i<N;i+=3){ if(this.age[i]<18) continue; ad++; if(this.econRole[i]!==2 || this.polInterest[i]<0.45) continue;
+      this.zvec(i,v); if(v[4]<0.3) continue; n++; for(let k=0;k<6;k++) c[k]+=v[k]; }
+    const dens= ad? n/ad : 0; if(dens<0.05 || n<20) return;
+    for(let k=0;k<6;k++) c[k]/=n;
+    // 동맹의 파열 — 노조가 손잡은 당이 노동자에게서 멀어지거나(노선 이탈), 집권해서 실업·물가를 못 잡으면 해마다 25% 확률로 결별한다.
+    // 영국 노동당의 '제3의 길'에 등 돌린 노조, 룰라 정부와 갈라선 브라질 좌파 노조처럼. 결별한 당과는 15년 동안 다시 손잡지 않는다
+    const ally=this.parties.find(p=>p.id>=0 && p.unionBacked && p.id!==this._unionPid);
+    if(ally){ const d=this.partyDist(c,ally), gov=(this.govCoalition||[]).includes(ally.id), misery=(this.S.unemployment||0)>8 || (this.S.inflation||0)>8;
+      if((d>1.6 || (gov && misery)) && R.rnd()<0.25){ ally.unionBacked=false; this._unionSpurn={id:ally.id, name:ally.name, tick:this.tick};
+        const J=(w,a,b)=>{ const k=String(w).charCodeAt(String(w).length-1); return (k>=0xAC00 && k<=0xD7A3 && (k-0xAC00)%28)? a : b; };
+        this.pushNews(3,'sev2', d>1.6? `노동조합 총연맹, <b>${ally.name}</b>${J(ally.name,'과','와')} 결별. "그 당은 더 이상 노동자의 당이 아니다"` : `노동조합 총연맹, 집권 <b>${ally.name}</b>${J(ally.name,'과','와')} 결별. 실업과 물가 앞에서 정부 편을 들 수 없다는 판단`);
+        this.chron(`노동조합, ${ally.name}${J(ally.name,'과','와')} 결별`); }
+      return; }
+    if(this.parties.some(p=>p.id>=0 && p.unionBacked)) return;
+    if(this.tick-(this._unionLast??-1e9)<12*5) return;
+    const spurn= this._unionSpurn && this.tick-this._unionSpurn.tick<12*15? this._unionSpurn : null;
+    let best=null, bd=1e9; for(const p of this.parties){ if(p.id<0 || (p.support||0)<0.03) continue; const d=this.partyDist(c,p); if(d<bd){ bd=d; best=p; } }
+    const ar= best? this._archetypeOf(best.cent, best.rad||0.2) : null;
+    if(best && bd<1.2 && !(spurn && spurn.id===best.id) && (ar==='socdem' || ar==='farleft' || /노동|노농|근로/.test(best.name))){
+      if(R.rnd()<0.2){ best.unionBacked=true; if(best.org!==undefined) best.org=Math.min(1, best.org+0.06);
+        this.pushNews(2,'norm',`노동조합 총연맹, <b>${best.name}</b>에 집단 가맹. 조합비 일부가 당비로 간다`); this.chron(`노동조합, ${best.name} 지지`); }
+      return; }
+    if(R.rnd()>Math.min(0.35, 0.12*dens/0.1)/(1+3*(this._unionScar||0)) || !this.canCreateParty(true)) return;
+    const rad=clamp(0.3+0.4*Math.max(0,-c[5]), 0.2, 0.75), {name, slogan}=this.nameParty(c, rad, {origin:'union'});
+    if(!name || this.parties.some(p=>p.name===name)) return;
+    const p={ id:this.nextPartyId++, name, slogan: slogan||'노동이 대표되는 의회를', color:this._pickColor(), cent:Array.from(c), rad, support:0, seats:0, founded:this.year(),
+      discipline:0.7, factionPressure:0.4, lowStreak:0, home:-1, unionBacked:true, org:0.45, valence:0.25 };
+    this.parties.push(p); this.lastFound=this.tick; this._unionLast=this.tick; this._unionPid=p.id; this._unionPname=p.name;
+    this.pushPartyLog({name:p.name, color:p.color, born:this.year(), died:null, pid:p.id, kind:'창당'});
+    // 서사 — 누구를 거부했는지, 예전에 무너진 적이 있으면 그 기억까지 한 줄로
+    const big= (spurn && this.parties.find(q=>q.id===spurn.id)) || this.parties.filter(q=>q.id>=0 && q!==p).sort((a,b)=>(b.support||0)-(a.support||0))[0], F=this._unionFell, yrs=F? Math.round((this.tick-F.tick)/12) : 0;
+    const J=(w,a,b)=>{ const c=String(w).charCodeAt(String(w).length-1); return (c>=0xAC00 && c<=0xD7A3 && (c-0xAC00)%28)? a : b; };
+    this.pushNews(3,'sev2', F? `노동조합이 다시 당을 세우다: <b>${p.name}</b>. ${yrs}년 전 ${F.name}${J(F.name,'이','가')} 무너진 뒤 처음` :
+      big? `노동조합 총연맹, "<b>${big.name}</b>${J(big.name,'은','는')} 노동자를 대표하지 못한다"며 <b>${p.name}</b> 창당` : `노동조합이 직접 정당을 세우다: <b>${p.name}</b> 창당`);
+    this.chron(`${p.name} 창당(노동조합 기반)`);
   }
   // ════════ 정당 서사 · 이정표 ════════
   // "여기까지 오는 데 무슨 일이 있었는가"를 기록한다.
@@ -12055,7 +13044,7 @@ class Sim {
 
       // 축적: 헌신적 핵심층 + 세월. 소멸: 지지 기반 자체가 사라질 때
       // 조직력 상한은 규모와 헌신도가 정한다. 무한 축적되면 전 정당이 1.00이 된다.
-      const cap = clamp(0.22 + coreRatio*0.55 + Math.min(p.orgAge,80)*0.0025, 0.18, 0.95);
+      const cap = clamp(0.22 + coreRatio*0.55 + Math.min(p.orgAge,80)*0.0025 + (p.unionBacked? 0.12 : 0), 0.18, 0.95);   // 노조 기반 정당 — 조합 조직이 당 조직이 된다
       const build = coreRatio*0.014 + avgCommit*0.004;
       const decay = (n<12? 0.030 : 0.006) + ((p.support||0)<0.005? 0.020 : 0);
       p.org = clamp(p.org + (build-decay) + (cap-p.org)*0.030, 0.02, cap);
@@ -13394,6 +14383,49 @@ class Sim {
       dac: { order:'one', label:'다키아·트라키아',
         g1:['Decebalus','Burebista','Duras','Comosicus','Dicineus','Scorilo','Sitalkes','Seuthes','Kotys','Rhoemetalces','Mucapor','Bithus','Dizzala','Tarsa','Zia','Mucatralis','Diurpaneus','Rholes','Dapyx','Zyraxes'],
         sur:['Dacus','Geta','Bessus','Odrysus','Carpus','Costobocus'] },
+      // ── 20차: 가상 역사 민족을 위한 문화권(한글 표기) ──
+      nah: { order:'one', label:'나와틀(아스테카)',
+        g1:['이츠코아틀','모테쿠소마','쿠아우테목','네사왈코요틀','악사야카틀','틀라카엘렐','쿠이틀라와크','아위트소틀','치말포포카','네사왈필리','쇼치틀','미킬리','에카틀','톨린','오셀로틀','이츠파팔로틀','아카마피치틀리','코아틀','틀라콧신','마쿠일'],
+        sur:['틀라카테카틀','틀라토아니','쿠아우틀리','메시카틀','테녹','아콜와'] },
+      qu: { order:'one', label:'케추아(잉카)',
+        g1:['파차쿠티','투팍 유팡키','와이나 카팍','아타왈파','와스카르','망코','티투 쿠시','쿠시 유팡키','사이리','오쿠이','루미냐위','마마 오클로','칼리쿠치마','우르코','야와르 와칵','틴타','킬라코','아마루'],
+        sur:['잉카','유팡키','카팍','아마루','와만','콘도르'] },
+      bantu: { order:'fs', label:'반투(줄루·콩고·스와힐리)',
+        g1:['샤카','딩가네','음판데','세츠와요','디누줄루','음질리카지','은징가','아폰수','은쿠와','무타','실롱고','무소코','탐보','시필리웨','은코시','줌베','자마','타보','은다바','키톤도'],
+        sur:['줄루','은돈도','은드와','음템부','부텔레지','은세베','음카바','쿤예','은자메','키쿠유','음왕기','카룸바','셍고르','은코모'] },
+      wafr: { order:'fs', label:'서아프리카(만데·아칸·송가이)',
+        g1:['순디아타','무사','아스키아','손니 알리','오세이 투투','오포쿠 와레','프렘페','야 아산테와','코피','콰메','아마두','이브라힘','사모리','부바카르','세이니','아이사타','파투마타','오수','콰베나','다우다'],
+        sur:['케이타','투레','콘다테','아산테','보아텡','시디베','트라오레','디아라','상가레','쿨리발리','니앙','디알로','은크루마','멘사'] },
+      am: { order:'fs', label:'에티오피아',
+        g1:['테워드로스','요하네스','메넬리크','하일레','타이투','이야수','자라 야코브','아므다 세욘','레브나 덴겔','갈라우데오스','메스핀','타파리','데스타','아베베','멘투와브','세블레','알레무','게타츄'],
+        sur:['기오르기스','마리암','테클레','월데','게브레','아스파우','베켈레','메르쿠리오스','티루네','데레세','아이엘레','메코넨'] },
+      vi: { order:'sf', sep:' ', label:'베트남',
+        sur:['응우옌','쩐','레','리','팜','호','부이','당','도','보','판','후인','즈엉','응오'],
+        g1:['반 히에우','꾸옥 뚜언','타이 똥','반 롱','반 꽝','흐우 프억','민 망','띠엔 덕','반 짜','쭝 쭉','티 짱','반 꽁','득 탕','꽝 쭝','홍 득','반 동','지압','티 빈'] },
+      km: { order:'one', label:'크메르·타이',
+        g1:['자야바르만','수리야바르만','인드라바르만','야쇼바르만','라젠드라바르만','다라닌드라','앙 찬','앙 두옹','노로돔','시소왓','나레수안','라마티보디','에까톳사롯','보로마라차','쁘라삿 통','탁신','수리요타이','시하누'],
+        sur:['2세','7세','대왕','데바','왕자','장군'] },
+      jv: { order:'one', label:'자와(마자파힛)',
+        g1:['하얌 우룩','가자 마다','라덴 위자야','트리부와나','크르타나가라','아디트야와르만','파타','디파네고로','수타위자야','망쿠느가라','스노파티','카르티니','에르랑가','시다파','투반','아궁','수라파티','반둥'],
+        sur:['위자야','수리야','쿠수마','데위','마타람','싱하사리'] },
+      bo: { order:'one', label:'티베트',
+        g1:['송첸 감포','티송 데첸','랄파첸','랑다르마','외숭','팍파','창춥 겔첸','소남 갸초','로상 갸초','텐진 갸초','쿤가 걀첸','도르제 뎀덴','타시 남걀','페마 돌마','쇠남 톱걀','니마 체링','롭상 텐진','카르마 파크시'],
+        sur:['감포','걀첸','린포체','라마'] },
+      hy: { order:'fs', label:'아르메니아',
+        g1:['티그란','아쇼트','바르탄','레본','스므바트','가기크','아르샤크','바르담','아라','하이크','네르세스','토로스','안드라닉','고르','아람','마누엘','안나','쇼셰'],
+        sur:['바그라투니','아르사쿠니','마미코니안','루비니안','아르츠루니','시우니','안드라니키안','오가네시안','사르키샨','하코비안','파시냔','네르시시안'] },
+      ka: { order:'fs', label:'조지아',
+        g1:['다비트','타마르','기오르기','바그라트','이라클리','바흐탕','솔로몬','쇼타','미헤일','노에','즈비아드','일리아','에두아르트','즈라브','니코','레반','케테반','나나'],
+        sur:['바그라티오니','다디아니','오르벨리아니','차브차바제','루스타벨리','조르다니아','감사후르디아','츠카이','기오르가제','메르크비라제','바산제','칼란다제'] },
+      mi: { order:'one', label:'마오리·폴리네시아',
+        g1:['테 라우파라하','홍이 히카','테 위로','호네 헤케','테 쿠티','포타타우','타위아오','카메하메하','릴리우오칼라니','테 피티','와이레무','타마티','아라피타','마나이아','루아','투이 마누아','테 푸에아','파이 마리레'],
+        sur:['테 화로로','나 투포','와카','이위 장로'] },
+      iro: { order:'one', label:'하우데노사우니',
+        g1:['하이아와사','데가나위다','타얀다네가','스카난도아','콘플랜터','사고예와사','데스카헤','오렌','기요다','가니오다요','하나다가니야스','시게','테카리호가','오나시아','가양가','조고사사'],
+        sur:['(늑대 씨족)','(곰 씨족)','(거북 씨족)','(매 씨족)'] },
+      nord: { order:'fs', label:'북유럽',
+        g1:['Harald','Olav','Knut','Sven','Erik','Gustav','Magnus','Haakon','Margrete','Ingrid','Sigurd','Valdemar','Christian','Birger','Ragnhild','Thorvald','Astrid','Karin'],
+        sur:['Haraldsson','Eriksson','Sverresson','Vasa','Sture','Bonde','Brahe','Oxenstierna','Gyllenstierna','Trolle','Bielke','Hvide','Lindqvist','Hansen'] },
       ah: { order:'fs', label:'오스트리아-헝가리', mix:['de','de','sl','sl','hu'] },
       su: { order:'fs', label:'소련', mix:['ru','ru','ru','ru','sl'] },
       eu27: { order:'fs', label:'유럽연합', mix:['de','fr','es','en','sl','hu','gr'] },
@@ -13893,6 +14925,19 @@ class Sim {
     return null;
   }
 
+  // ── 당-국가 ── 일당제에서는 당원증이 출세 사다리고, 집권 분파가 인사·언론·배급을 쥔다.
+  // 집권 분파 지지자는 쉽게 떠나지 않고, 정치에 관심 없는 사람은 해마다 조금씩 '줄을 선다'. 반대로 관심 많은 사람에겐 효과가 없다
+  stepPartyState(){
+    if(this.regime!=='ONE' || this.tick%12!==3 || !this.govCoalition || !this.govCoalition.length) return;
+    const ids=new Set(this.govCoalition), lead=this.parties.filter(p=>ids.has(p.id)).sort((a,b)=>(b.support||0)-(a.support||0))[0]; if(!lead) return;
+    const R=this.rs('partyState');
+    for(let i=0;i<N;i++){ if(this.age[i]<18) continue;
+      if(this.party[i]===lead.id){ if(this.loyalty) this.loyalty[i]=clamp(this.loyalty[i]+0.02); continue; }
+      if(this.polInterest[i]<0.35 && R.rnd()<0.06){ this.party[i]=lead.id; if(this.loyalty) this.loyalty[i]=clamp(Math.max(this.loyalty[i],0.4)); } }
+    // 우당(위성정당)은 정원이 있다 — 시작 몫의 1.5배를 넘는 지지자는 집권 분파로 넘어간다(당원 할당·의석 배분이 위에서 정해진다)
+    for(const p of this.parties){ if(p.satelliteOf==null || p.id<0) continue; const cap=Math.max(0.02,(p._seedShare||0.03)*1.5); if((p.support||0)<=cap) continue;
+      const over=(p.support-cap)/p.support; for(let i=0;i<N;i++) if(this.party[i]===p.id && R.rnd()<over){ this.party[i]=lead.id; } }
+  }
   // ── 일당우위의 자기강화 ──
   // 우위 정당은 자원·후원·조직으로 격차를 벌린다. 그러나 오래가면 부패한다.
   stepDominance(){
@@ -17078,36 +18123,44 @@ class Sim {
     jp:{ farleft:['공산당','사회혁신당','노동자회'], socdem:['사회민주당','입헌민주당','민주사회당'], liberal:['민주당','희망의당','국민민주당','신당개혁'],
          conservative:['자유민주당','유신회','신생당','보수당'], nationalist:['참정당','일본보수당','일본제일당'], religious:['공명당','평화회'], green:['녹색회','미래회'],
          merge:['신진{X}당','{SA}·{SB} 연합','민진당','통합{SA}당'], split:['신당{S}','{S}유신회','개혁{X}회'] },
-    de:{ farleft:['좌파당','민주사회당','좌파동맹'], socdem:['사회민주당','노동정의동맹'], liberal:['자유민주당','볼트','시민동맹'],
+    de:{ farleft:['좌파당','민주사회당','좌파동맹','공산당'], socdem:['사회민주당','노동정의동맹'], liberal:['자유민주당','볼트','시민동맹'],
          conservative:['기독교민주연합','중앙당','시민연합'], nationalist:['독일을 위한 대안','국가민주당','공화주의자'], religious:['기독교사회연합','가족당'], green:['녹색당','생태민주당','녹색동맹'],
          merge:['{FA}/{FB}','{X}동맹','{SA}연합'], split:['{L} 연합','{X}동맹','새{S}당'] },
-    fr:{ farleft:['굴복하지 않는 {N}','노동자투쟁','반자본주의신당'], socdem:['사회당','공화국 사회운동','좌파전선'], liberal:['전진하는 공화국','민주운동','지평','르네상스'],
+    fr:{ farleft:['굴복하지 않는 {N}','노동자투쟁','반자본주의신당','공산당'], socdem:['사회당','공화국 사회운동','좌파전선'], liberal:['전진하는 공화국','민주운동','지평','르네상스'],
          conservative:['공화당','공화국연합','대중운동연합'], nationalist:['국민연합','재정복','애국자들'], religious:['기독민주운동'], green:['생태주의자들','녹색유럽'],
          merge:['새 인민전선','{X}연합','공화국을 위한 {X} 운동'], split:['{X}운동','{N}(을) 위한 {V}','{L}(과) 함께'] },
     latin:{ farleft:['포데모스','민중연합','공산주의재건'], socdem:['민주당','수마르','좌파연합'], liberal:['행동','시민들','{N} 비바'],
          conservative:['전진 {N}','국민당','중도우파연합'], nationalist:['{N}의 형제들','복스','동맹'], religious:['인민당','중도연합'], green:['녹색유럽','마스파이스'],
          merge:['{X}의 올리브나무','{X} 연합','함께 {N}'], split:['{N} 비바','새 {X}','{L} 목록'] },
-    anglo:{ farleft:['사회주의노동자당','노동당 좌파'], socdem:['노동당','사회민주당'], liberal:['자유민주당','민주당','개혁당'],
+    anglo:{ farleft:['사회주의노동자당','노동당 좌파','공산당'], socdem:['노동당','사회민주당'], liberal:['자유민주당','민주당','개혁당'],
          conservative:['보수당','공화당','독립당'], nationalist:['개혁{N}','{N}독립당','브렉시트당'], religious:['민주연합당','헌법당'], green:['녹색당'],
          merge:['{SA}·{SB} 연합','연합{X}당'], split:['독립{X}당','{X} 개혁당'] },
     // ── 옛 시대 (역사 시나리오·역사 국가 생성기) — 정당이 없던 시대의 정파·궁정 세력·초기 의회 정당 ──
     ancient:{ farleft:['평민파','빈민회','농지개혁파','채무탕감파','노예해방파'], socdem:['호민관파','민회파','평민 연합','곡물배급파'], liberal:['상인파','개혁파','도시파','해운파'],
          conservative:['원로파','귀족파','원로원파','전통파','조상의 관습파'], nationalist:['군단파','정복파','장군파','국경파','토착파'], religious:['신전파','사제단','신탁파','비의 결사'], green:['목자파','농촌파'],
          merge:['{SA}{SB} 연합','대{X}파','{X} 동맹'], split:['신{S}파','{L}파','젊은 {S}파','{S} 강경파'] },
-    court:{ farleft:['백련회','천지회','균전회','의화회','홍건 결사'], socdem:['민권회','개량회','유신회','상소파'], liberal:['입헌파','변법회','양무파','신정파','개화파'],
+    court:{ farleft:['백련회','천지회','균전회','민란 결사','홍건 결사'], socdem:['민권회','개량회','유신회','상소파'], liberal:['입헌파','변법회','양무파','신정파','개화파'],
          conservative:['보황회','수구파','종실파','친귀파','근왕파'], nationalist:['북양파','배외회','척사파','부국강병회'], religious:['유림회','승단파','교단파','도학파'], green:['농본회','향약회'],
          merge:['{SA}{SB}연합회','대{X}회','{X} 동지회'], split:['신{S}회','{L}당','{S} 동지회','{S} 소장파'] },
     imp:{ farleft:['무산당','노농당','사회혁명당','노동자당','혁명 연맹'], socdem:['사회대중당','사회민주당','노동자 사회당','민주사회당'], liberal:['입헌민정당','자유당','진보당','입헌민주당','헌정회','자유 연합'],
          conservative:['입헌정우회','보수당','국민협회','10월 17일 연맹','제국당'], nationalist:['국민동맹','애국동맹','국수회','민족주의자 연합','국방연맹'], religious:['중앙당','기독사회당','이슬람 연합','가톨릭 인민당'], green:['농민당','농민연맹','소작인 동맹'],
          merge:['{SA}{SB}연합','{X}구락부','{X} 연맹'], split:['신{S}당','혁신{S}회','{S} 동지회','{L} 구락부'] },
+    // 삼국·통일신라 — 귀족 회의와 왕실, 지방 세력, 승단의 이름(고대 로마식 '호민관파'나 청대 비밀결사 '천지회'가 백제에 생기지 않게)
+    samguk:{ farleft:['유민회','빈농 결사','노비 해방파','초적 무리'], socdem:['촌주 연합','향도 결사','평민 상층파'], liberal:['상인파','바다 교역파','유학파','도당 유학생파'],
+         conservative:['귀족파','원로파','종실파','대신파','외척파'], nationalist:['무관파','정벌파','국경 성주파','화랑파'], religious:['승단파','교종파','선종파','무격파','미륵 신앙파'], green:['농본파','목자파','산림파'],
+         merge:['{SA}{SB} 연합','대{X}파'], split:['신{S}파','{S} 소장파','{S} 강경파','{L}파'] },
+    // 조선 — 사림·훈구·척신·향약의 이름(청대 비밀결사 '천지회'가 1575년 한성에 생기지 않게)
+    joseon:{ farleft:['민란 결사','대동계','화적패','균전회','명화적','검계','계 모임 결사'], socdem:['향약 결사','상소파','개혁 사림','청류파','공론파','소장 사림','언관파'], liberal:['실학파','중인 결사','상업 진흥파','변통파','경세파','시전 상인회','역관 결사'],
+         conservative:['훈구파','척신파','종친파','공신파','대신파','원로 대신','외척 잔당','노성파'], nationalist:['북벌파','척화파','의병파','변방 무장파','진관파','강경 무반'], religious:['유림회','도학파','산림파','불교 승단','서원 연합','예학파'], green:['농본회','향약회','둔전파','수리 계'],
+         merge:['{SA}{SB} 연합','대{X}파'], split:['신{S}파','{S} 소장파','{S} 강경파','{S} 청류','{L}당'] },
     soviet:{ farleft:['노동자반대파','좌익반대파','민주집중파','혁명 정통파'], socdem:['멘셰비키','사회민주연합','민주사회주의 강령'], liberal:['지역간 의원 그룹','민주 강령','개혁파','시장사회주의 그룹'],
          conservative:['당 중앙파','정통파','소유즈','당 기구파'], nationalist:['민족 인민전선','파먀티','조국 전선','민족공산주의자'], religious:['정교 연합','무슬림 영성회'], green:['녹색 운동','에콜로기야'],
          merge:['{X} 블록','{SA}·{SB} 블록'], split:['{S} 반대파','{L} 그룹','신{S}파'] },
     eu:{ farleft:['유럽 좌파','민주주의 유럽 운동'], socdem:['유럽 사회민주','진보 동맹'], liberal:['리뉴 유럽','유럽 자유민주','볼트 유럽'],
          conservative:['유럽 국민당','유럽 보수개혁'], nationalist:['유럽을 위한 애국자','주권국가 유럽','국가 자유 유럽'], religious:['유럽 기독교 정치운동'], green:['유럽 녹색당','녹색 자유 연합'],
          merge:['{X} 유럽 연합','유럽 {X} 동맹'], split:['새 유럽 {X}','{L} 유럽 운동'] },
-    intl:{ farleft:['해적당','민주주의 운동'], socdem:['볼트','전진'], liberal:['전진','볼트','리뉴'], conservative:['상식당','{N}(을) 위한 대안'],
-         nationalist:['{N}(을) 위한 대안','애국자'], religious:['가족당'], green:['기후당','녹색'], merge:['전진 연합','{X} 플랫폼'], split:['{X} 대안','전진'] },
+    intl:{ farleft:['민주주의 운동','공산당'], socdem:['볼트','전진'], liberal:['전진','볼트','리뉴'], conservative:['상식당','{N}(을) 위한 대안'],
+         nationalist:['{N}(을) 위한 대안','애국자'], religious:['가족당'], green:['기후당','녹색','해적당'], merge:['전진 연합','{X} 플랫폼'], split:['{X} 대안','전진'] },
   }); }
   // ── 한국어 정당명 문법 ──
   // 어간: 접두어(더불어·새·신·열린·바른·통합)와 접미어(신당·당·연합·연대·회의·회)를 떼고, 'X의Y'(국민의힘)면 X.
@@ -17146,7 +18199,7 @@ class Sim {
     for(const k in names) w[k]=Math.max(hist? 0 : 0.01, names[k]);
     if(hist) for(const k in w) if(!(w[k]>0)) delete w[k];
     this._histNames=hist; this.nameStyle=this._normW(w); this._nameBase=Object.assign({},this.nameStyle); }
-  static get HIST_STYLES(){ return Sim._HS||(Sim._HS=new Set(['ancient','court','imp','soviet'])); }
+  static get HIST_STYLES(){ return Sim._HS||(Sim._HS=new Set(['ancient','court','imp','soviet','samguk','joseon'])); }
   // 새 당 이름 마무리 — 문화권 이름은 띄어쓰기를 지키고, 공통 생성기 이름만 무거운 정규화(공백·겹말 제거)를 한다.
   // 예전엔 '시장사회주의 그룹'이 '시장사회주의그룹'으로 바뀌어 같은 이름이 두 번 생겼다
   _finishName(nm){ return this._lastStyle && this._lastStyle!=='generic'? String(nm).replace(/\s+/g,' ').trim() : this._normPartyName(nm); }
@@ -17200,6 +18253,7 @@ class Sim {
   }
   _nameParty1(cent, rad, opts){
     const o=opts||{}, style=this._pickStyle(), arche=this._archetypeOf(cent,rad)||'liberal';
+    { const sp=this._specialPartyName(cent, rad, o, style, arche); if(sp){ this._lastStyle=style; return {name:sp, slogan:this._nameGeneric(cent,rad).slogan}; } }
     // 문화권 이름은 가볍게만 정리한다 — 무거운 정규화(_normPartyName)는 공백·가운뎃점을 지워
     // '공화국을 위한 개혁 운동'이 '공화국을위한개혁운동'이, '민주·녹색 연합'이 '민주녹색연합'이 됐다
     if(style!=='generic'){ const nm=this._styleName(style, arche, rad, o); if(nm){ this._lastStyle=style; return {name:nm.replace(/\s+/g,' ').trim(), slogan:this._nameGeneric(cent,rad).slogan}; } }
@@ -17210,6 +18264,30 @@ class Sim {
     this._lastStyle='generic';
     if(o.origin==='merge' && this.slotNaming && this.nameParty2) return {name:this._normPartyName(this.nameParty2(cent,rad,{origin:'merge'})), slogan:''};
     return this._nameGeneric(cent,rad);
+  }
+  // 특수 정당 이름 — 좌표가 뚜렷한 꼭짓점이면 세계 어디서나 같은 이름을 쓰는 계열
+  //  · 노조가 세운 당(origin 'union'): 노동당·노동자당·노동조합 회의당 …
+  //  · 아나키스트: 박탈감 높고 동조·신뢰 바닥(국가와 위계 거부), 1860년 이후
+  //  · 해적당: 개방 높고 동조·공포 낮고 경제는 중간(디지털 자유), 2006년 이후
+  //  · 공산당: 1918년 이후 극좌 + 급진. 한국 문화권 은행은 쓰지 않는다(국가보안법)
+  // 달력 연도 — 실제 시점 프리셋(역사·가상 역사 포함)이면 그 해에서 센다. 아니면 2026년에서
+  calYear(){
+    if(this._calKey!==this._presetKey){ const P=this._presetKey && Sim.PRESETS[this._presetKey]; this._calKey=this._presetKey; this._cal0=(P && P.year) || 2026; }
+    return (this._cal0||2026) + Math.floor((this.tick-(this._presetKey? (this._presetAt||0) : 0))/12);
+  }
+  _specialPartyName(cent, rad, o, style, arche){
+    const y=this.calYear(), R=this.rs('names');
+    const used=new Set((this.parties||[]).filter(p=>p.id>=0).map(p=>String(p.name).replace(/\s/g,'')));
+    const free=a=>a.filter(x=>!used.has(x.replace(/\s/g,'')));
+    const pick=a=>{ const f=free(a); return f.length? f[(R.rnd()*f.length)|0] : null; };
+    const [op,fe,co,,re,tu]=cent;
+    const hist=Sim.HIST_STYLES && Sim.HIST_STYLES.has(style), korean= style==='kr' || /^kr|^korea/.test(this._presetKey||'');
+    if(o.origin==='union') return pick(korean? ['민주노동당','노동당','근로인민당'] : style==='jp'? ['노동자농민당','사회당','노동당'] : style==='imp'||y<1920? ['노동대표위원회','노동당','노동자당','노농당'] : ['노동당','노동자당','노동조합 회의당','근로인민당','노동연맹']);
+    if(o.origin) return null;   // 분당·합당은 계보가 이름을 정한다
+    if(y>=1860 && re>0.5 && tu<-0.4 && co<-0.4 && R.rnd()<0.55) return pick(['무정부주의 연맹','아나키스트 연맹','자유 코뮌 연합','평의회 운동','자유 노동자 연맹']);
+    if(y>=2006 && !hist && op>0.45 && co<-0.35 && fe<0.1 && Math.abs(re)<0.4 && R.rnd()<0.5) return pick(['해적당','해적 연합']);
+    if(y>=1918 && !korean && arche==='farleft' && rad>0.42 && R.rnd()<0.4) return pick(['공산당','혁명공산당','공산주의자 동맹','마르크스-레닌주의 공산당']);
+    return null;
   }
   // 이름으로 스타일 역추정 — 은행에 그대로 있는 이름이면 그 스타일
   // 같은 이름이 여러 문화권 은행에 있으면(예: '공화당') 그 나라에서 비중이 큰 스타일로 본다
@@ -18133,11 +19211,11 @@ class Sim {
       this._ssCache={tick:this.tick, n:NREG, m:new Array(NREG)};
     if(this._ssCache.m[r]) return this._ssCache.m[r];
     const va=this.con.voteAge||18, cb=this.compulsoryBoost||1;
-    const c=new Map(); let n=0;
+    const c=new Map(); let n=0, XTN=this._xenoOn && this._xenoOn();
     for(let i=0;i<N;i++){
       if(this.region[i]!==r || this.age[i]<va || this.party[i]<0) continue;
       if(this._rvOn && this._rvOn() && !this.canVote(i)) continue;
-      const t=clamp((0.42+this.polInterest[i]*0.42+this.education[i]*0.15+(this.age[i]>40?0.10:0))*cb, 0.30, 1)*((this._rvOn && this._rvOn())? this.voteWeight(i) : 1);
+      const t=clamp((0.42+this.polInterest[i]*0.42+this.education[i]*0.15+(this.age[i]>40?0.10:0))*cb, 0.30, 1)*((this._rvOn && this._rvOn())? this.voteWeight(i) : 1)*(XTN? this._xenoTurn(i) : 1);
       c.set(this.party[i],(c.get(this.party[i])||0)+t); n+=t;
     }
     if(!this._stateLean || this._stateLean.length!==NREG) this._stateLean=new Array(NREG).fill(null);
@@ -18194,17 +19272,19 @@ class Sim {
       for(const id of u.members){ if(id===keep) continue; const v=m.get(id)||0; if(!v) continue;
         m.delete(id); m.set(keep,(m.get(keep)||0)+v*this._presRate(this.parties.find(q=>q.id===id), K)); }
     }
-    if(A.strat) m=this._presStrategic(m, A.strat.k);
+    if(A.strat) m=this._presStrategic(m, A.strat.k, r);
     let t=0; m.forEach(v=>t+=v); const out=new Map(); m.forEach((v,id)=>{ if(v>0) out.set(id, v/(t||1)); });
     return out;
   }
-  _presStrategic(m, k){
+  _presStrategic(m, k, r){
     const arr=[...m.entries()].sort((a,b)=>b[1]-a[1]); if(arr.length<3) return m;
     const tot=arr.reduce((a,x)=>a+x[1],0)||1, s2=arr[1][1]/tot, margin=arr[0][1]/tot-s2;
     const viable=arr.filter((x,q)=>q<2 || x[1]/tot>=0.8*s2).map(x=>x[0]);
     const close=0.6+0.4*clamp(1-margin/0.25,0,1), out=new Map(m);
     for(const [id,v] of arr){ if(viable.includes(id)) continue; const p=this.parties.find(q=>q.id===id); if(!p) continue;
-      const f=k*0.45*clamp(1-(v/tot)/Math.max(s2,1e-6),0,1)*close; if(f<=0) continue;
+      // 대선 탈것(10-thirdcand.js)은 전략 투표가 덜 먹힌다 — 아웃사이더의 '메시지 표', 지역 날개는 자기 지역에서 거의 안 먹힌다
+      const res= p.presVehicle==='region'? ((p.vehHome||[]).includes(r)? 0.9 : 0.3) : (p.stratResist||0);
+      const f=k*0.45*clamp(1-(v/tot)/Math.max(s2,1e-6),0,1)*close*(1-res); if(f<=0) continue;
       let best=null, bd=1e9; for(const vid of viable){ const q=this.parties.find(x=>x.id===vid); if(!q) continue; const d=this.partyDist(p.cent,q); if(d<bd){ bd=d; best=vid; } }
       const mv=v*f; out.set(id, v-mv);
       if(best!=null && bd<1.6) out.set(best,(out.get(best)||0)+mv*clamp(1.15-bd*0.35,0.4,1)); }   // 남은 몫은 기권
@@ -18227,7 +19307,8 @@ class Sim {
   _presCoordinate(concurrent){
     const C=this.con, ec=!!(this.ecOn && this.runElectoralCollege && this.ecMode()!=='elected');
     this._presUnify=[]; this._presPact=null;
-    if(concurrent){ this._presAdj=null; return null; }   // 총선과 동시면 총선 표 그대로(예전과 같다)
+    // 총선과 동시여도 대선 표는 대선 방식으로 만든다(24차). 예전엔 동시선거면 총선 전국 표를 대선 득표로 쓰면서 선거인단은 주별 지지로 따로 셌다.
+    // 그래서 하원 득표 53:47로 이긴 공화당이 선거인단은 83:455로 지는, 두 출처가 어긋난 결과가 나왔다
     const stratK= this.presStratOn===false? 0 : ec? (this.ecMode()==='prop'? 0.3 : 1) : (C.presRunoff? 0.25 : 1);
     this._presAdj={mult:new Map(this.parties.map(p=>[p.id, this._presMult(p)*(this._campPresMult? this._campPresMult(p.id) : 1)])), unify:[], strat: stratK>0? {k:stratK} : null, cache:null};
     if(this.preCoordOn!==false) this._presFront(ec);
@@ -18566,7 +19647,7 @@ class Sim {
   _coalLim(){
     const S=this.parties.filter(p=>p.id>=0 && (p.seats||0)>0); let mx=0;
     for(let a=0;a<S.length;a++) for(let b=a+1;b<S.length;b++){ const d=this.partyDist(S[a].cent,S[b]); if(d>mx) mx=d; }
-    return clamp((this.tune.coalSpanK??0.7)*mx, 0.8, 2.0);
+    return clamp((this.tune.coalSpanK??0.7)*mx, 0.8, 2.0);   // 거리는 partyDist가 _distK로 눈금을 맞춰 준다(23차)
   }
   // 정부와 함께할 수 있는 묶음인가 — 연합은 통째로 들어오므로, 들어올 당 '전원'이 이미 여당인 당(또는 base) '전원'과 가까워야 한다.
   // 예전엔 정부를 이끄는 당(또는 한 정당)과의 거리만 봐서, 녹색당이 이끄는 신인민전선 정부에 앙상블·공화당이 들어와
@@ -18843,7 +19924,10 @@ class Sim {
   _redistrict(nd, base, mode){
     // 그리는 쪽은 '직전 선거로 구성된 의회'의 과반 정당 — 재획정은 선거 도중이라 이미 의석이 비워져 있다
     const LE=this.elections[this.elections.length-1];
-    const maj= LE && LE.results? LE.results.find(r=>r.id>=0 && r.seats>(LE.total||1)/2) : null;
+    // 위성정당(준연동형의 비례 위성)은 모정당과 한 몸 — 둘을 합쳐 과반이면 모정당이 긋는다
+    const isSat=(x,mid)=>{ const q=this.parties.find(p=>p.id===x.id); if(q) return q.satelliteOf===mid; const l=(this.partyLog||[]).find(l=>l.pid===x.id); return !!l && l.why==='흡수' && l.into===mid && (l.died??0)>=(LE.year??0); };   // 이미 흡수된 위성은 연혁에서
+    const withSat=r=> r.seats + (LE.results||[]).filter(x=>x.id!==r.id && isSat(x,r.id)).reduce((a,x)=>a+(x.seats||0),0);
+    const maj= LE && LE.results? LE.results.find(r=>r.id>=0 && withSat(r)>(LE.total||1)/2) : null;
     const drawer= mode==='legislature' && maj? this.parties.find(p=>p.id===maj.id) : null;
     const M={nd, mode, t:this.tick, base:base.slice(), drawer: drawer? drawer.id : null, drawerName: drawer? drawer.name : null, slot:null};
     if(drawer){
@@ -19106,6 +20190,7 @@ class Sim {
       if(!p._dlNoted && (p.support||0)>0.02){ p._dlNoted=true;   // 군소 신당까지 알리면 뉴스가 넘친다
         this.pushNews(2,'norm',`<b>${p.name}</b> — 등록 마감 뒤 창당해 이번 선거엔 후보를 내지 못했다. 지지자 일부는 가까운 당을 찍는다`); }
     }
+    const XTN=this._xenoOn && this._xenoOn();
     const CQ=this._campPrep? this._campPrep() : null;   // 선거 운동 결과 — 설득(옮겨 찍기)·동원(투표율)
     for(let i=0;i<N;i++){
       if(this.age[i]<C.voteAge) continue;
@@ -19124,7 +20209,7 @@ class Sim {
       // 격차 축소가 핵심이므로 관심·학력 항의 가중을 함께 낮춘다.
       const cb=this.compulsoryBoost||1, ex=clamp((cb-1)/0.75,0,1);
       const turnout = clamp((0.42 + this.polInterest[i]*0.42*(1-ex*0.75) + this.education[i]*0.15*(1-ex*0.85)
-        + (this.age[i]>40?0.10:0)) * cb * (CQ? (CQ.mob.get(pid)??1) : 1), 0.30, 1);
+        + (this.age[i]>40?0.10:0)) * cb * (CQ? (CQ.mob.get(pid)??1) : 1), 0.30, 1) * (XTN? this._xenoTurn(i) : 1);   // 투표 억압(10-xeno.js)은 하한 밑으로도
       if(rnd()>=turnout) continue;
       const wv = (this.estateOn||this._rvOn())? this.voteWeight(i) : 1;   // 차등 선거 가중치
       // 위성정당 — 모정당 지지자의 비례 표는 위성 명부로(지역구 표는 모정당 그대로)
@@ -20758,6 +21843,7 @@ class Sim {
     const CAL=!!this._calibAll;   // 호감 보정 중 — 모든 시민이 지금 가장 좋은 당으로 바로 옮긴다(관성 없는 평형을 재려고)
     const MOOD=(this.thermoOn!==false && this._mood && this._mood.some(x=>x))? this._mood : null;
     const RCV=this._recoveryCtx? this._recoveryCtx() : null;
+    const XN=this.xenoOn!==false && this._xenoOn && this._xenoOn();   // 지역 정서(10-xeno.js)
     const CMP=(this.campsOn!==false && this._campsCtx)? this._campsCtx() : null;   // 소수 집단 정체성·지도자 축(10-camps.js)   // 재건·귀향·균형 투표·위임의 역설·지도자 효과(10-recovery.js)
     let sliceN=0;
     for(let i=CAL? 0 : half;i<N;i+=CAL? 1 : 2){
@@ -20819,11 +21905,13 @@ class Sim {
         // 어느 정당이든(프리셋이든 시뮬레이션에서 생겼든) 그 지역에 지지가 몰려 있으면 똑같이 끌린다 — '그 지역의 당'
         { const ID=this._regIdent? this._regIdent[myReg] : 0; if(ID>0 && p._regConc){ const c=p._regConc[myReg]||0; if(c>0) u += ID*c*(this.tune.regIdentK??0.8)*(0.6+this.tribalism[i]*0.8); } }
         if(p.home===this.region[i]) u += 0.08*(0.4+this.tribalism[i]);   // 지역주의: 거점 지역 결집
+        if(p.presVehicle==='region' && p.vehHome && p.vehHome.includes(this.region[i])) u += 0.25*(0.5+this.tribalism[i]);   // 지역 날개 후보는 자기 지역의 아들(서먼드의 남부)
         u += Math.sqrt(p.support)*(this.tune.bandwagonK??0.45)*(0.5+this.conformity[i]);   // 밴드왜건(당선 가능성·동조)
         // 신생 정당의 조직 준비도 — 창당 직후에는 후보를 다 내지 못한다.
         // 이것이 없으면 분당 직후 지지 0%인 정당이 30석을 얻는다(실측).
         // 현실에서는 공천·조직·인지도를 갖추는 데 몇 년이 걸린다.
-        if(p.founded!=null && this.tick>24){
+        // 대선 탈것(제3후보 캠프)은 총선 후보를 내지 않으니 후보 등록 마감과 조직 준비가 걸리지 않는다. 당선 가능성은 대선 전략 투표가 따로 본다
+        if(p.founded!=null && this.tick>24 && !p.presVehicle){
           const age=this.year()-p.founded;
           // 후보 등록 마감 — 선거 직전에 만들어진 정당은 후보를 낼 수 없다.
           if(age<1 && (p.seats||0)===0){ u -= 40; }
@@ -20841,7 +21929,8 @@ class Sim {
         if(ctxRow>=0) u += CTX*CTXT[ctxRow+pj]*(0.4+this.conformity[i]*0.8);
         if(RCV && p.id>=0) u += this._recoveryU(RCV, i, p);
         if(CMP && p.id>=0) u += this._campsU(CMP, i, p, tmp);
-        if(this.duvergerOn){
+        if(XN && p.id>=0) u += this._xenoU(i, p);
+        if(this.duvergerOn && !p.presVehicle){
           const dp=this.duvergerPenalty(p, myReg, di);
           if(dp>0) u -= dp*1.15*(this.tune.duvSupK??1)*(1.25-this.loyalty[i]*0.55-this.radical[i]*0.35);
         }
@@ -21076,7 +22165,7 @@ class Sim {
       }
     }
     // 신당 창당: 이념 가까운 무소속 3인 이상
-    if(this.indMembers.length>=3 && this.canCreateParty() && rnd()<0.004){
+    if(this.indMembers.length>=3 && !['ONE','MIL'].includes(this.regime) && this.canCreateParty() && rnd()<0.004){
       const seed=this.indMembers[0];
       const grp=this.indMembers.filter(im=>{ let d=0; for(let k=0;k<6;k++)d+=(im.cent[k]-seed.cent[k])**2; return Math.sqrt(d)<1.5; });
       if(grp.length>=3){
@@ -22067,8 +23156,12 @@ class Sim {
   }
 
   // 프리셋 목록 — 정의는 10-presets-<지역>.js(나라별 블록), 이름표·지역 묶음은 08b-presets.js
+  // 시나리오 세트(08f-histsets.js) — 상수 쪽은 Sim보다 먼저 읽히므로 정파를 배열로 적어 두고 여기서 _pp로 바꾼다
+  static _hsetPresets(){ if(Sim._HSP) return Sim._HSP; const out={};
+    if(typeof HIST_SET_PRESETS!=='undefined') for(const k in HIST_SET_PRESETS){ const p=HIST_SET_PRESETS[k]; out[k]=Object.assign({}, p, {seed:p.seed.map(a=>Array.isArray(a)? Sim._pp(...a) : a)}); }
+    return (Sim._HSP=out); }
   static get PRESETS(){
-    const B=Object.assign({}, Sim._presetsAsia(), Sim._presetsEurope(), Sim._presetsAmericas(), Sim._presetsOther(), Sim._presetsHist? Sim._presetsHist() : {}, Sim._GEN||{});   // _GEN: 가상 역사 생성기(08d-althist.js)가 지은 프리셋
+    const B=Object.assign({}, Sim._presetsAsia(), Sim._presetsEurope(), Sim._presetsAmericas(), Sim._presetsOther(), Sim._presetsHist? Sim._presetsHist() : {}, Sim._hsetPresets(), Sim._GEN||{});   // _GEN: 가상 역사 생성기(08d-althist.js)가 지은 프리셋
     // 시점 프리셋은 base(그 나라 현행)에서 나라 속성을 물려받는다 — 적지 않은 칸만
     for(const k in B){ const p=B[k], b=p.base && B[p.base]; if(!b) continue;
       const o=Object.assign({}, p); for(const f of ['cc','resource','form','names']) if(o[f]===undefined && b[f]!==undefined) o[f]=b[f]; B[k]=o; }
@@ -22254,6 +23347,8 @@ class Sim {
       if(sd.org!==undefined) p.org=sd.org;                    // 조직력(하부구조)
       if(sd.norm!==undefined) p._seedNorm=sd.norm;            // 평소 지지(정상 득표) — 무너진 정당의 재건 기준
       if(sd.disc!==undefined) p.discipline=sd.disc;           // 당론 결속
+      if(sd.unionBacked) p.unionBacked=true;                 // 노조가 받치는 당(시나리오)
+      if(sd.satOf){ const m=this.parties.find(x=>x.name===sd.satOf); if(m) p.satelliteOf=m.id; }   // 위성정당(일당제의 '민주당파'처럼 정원이 정해진 우당)
       if(sd.founded!==undefined) p.founded=sd.founded;
       if(sd.home!==undefined) p.home=sd.home;
       if(sd.faction!==undefined) p.factionPressure=sd.faction;   // 계파 분열도 — 높으면 계파가 많이 생긴다
@@ -22341,7 +23436,9 @@ class Sim {
   _sysValenceDecay(){ for(const p of this.parties) if(p.valence) p.valence*= p.flash? 0.79 : 0.933; }
   _seedParties(P){
     const seed=P.seed; if(!seed||!seed.length) return;
+    { const M={KR:'ko',JP:'ja',US:'en',GB:'en',DE:'de',FR:'fr',ES:'es',RU:'ru',IT:'es',NL:'de',HU:'de',TR:'ar',DK:'de',IL:'ar'}, nc=P.nameCulture||M[P.cc]; if(nc) this.setNameCulture(nc); }   // 인명 문화권을 먼저 — 첫 의원·대표 이름이 기본 유럽 혼합으로 지어지던 것(1962년 베를린의 Salvador Tavares)
     if(this._seedMinority) this._seedMinority(P);   // 소수 집단 정체성(10-camps.js) — 정당 배정 전에
+    if(this._seedXeno) this._seedXeno(P);   // 지역 정서(10-xeno.js)
     // 기존 정당 흔적 정리
     this.parties=this.parties.filter(p=>p.id===-2);   // 무소속 슬롯만 남김 (없으면 아래서 재생성)
     this.alliances=[]; this.blocs=[];
@@ -22448,6 +23545,36 @@ class Sim {
       if(this.pidParty && R.rnd()<pr){ this.pidParty[i]=pick.id; this.pid[i]=0.25+0.5*R.rnd(); this.loyalty[i]=clamp(0.4+0.4*R.rnd()); }
       else this.loyalty[i]=clamp(0.2+0.25*R.rnd());
     });
+    // ════ 역사의 침전 ════
+    // 시민 분포가 정당과 따로 놀면(평평한 종 모양) 프리셋 정당은 호감 보정(10년 반감기)이 풀리는 대로 무너진다. 실제 사회의 이념 분포는
+    // 그 땅에서 오래 이겨 온 이념 쪽으로 쏠려 있다 — 한국과 미국엔 사회주의 덩어리가 없고, 바이에른엔 기독교사회 덩어리가 있다.
+    // 그래서 배정된 지지자의 성향(현재와 기저 둘 다 — 기저는 평생 되돌아가는 기준점)을 그 당의 자리 쪽으로 끌어 굳힌다.
+    //  · 과거의 성패: 지지자가 많은 당일수록 그 자리에 사는 사람이 많아진다(배정 수가 곧 지정 비율)
+    //  · 당파성: 오래된 당(창당 25년이면 63%)·조직이 센 당일수록, 일체감이 있는 지지자일수록 더 깊이 사회화됐다
+    //  · 지역: 배정이 지역 득표·텃밭을 따랐으므로 지역마다 다르게 쌓인다
+    // 방식: 지지자(그리고 지역 어른의 정당 분포를 물려받는 아이)를 그 당 자리 쪽으로 세 번에 나눠 끌고, 그때마다 표준화를 다시 한다.
+    // 덩어리가 생기면 분산이 줄어 z 눈금이 바뀌므로 정당 좌표도 같은 '절대' 자리로 옮긴다. 정당 사이 z 거리는 늘어나지만
+    // 연정 한계(_coalLim)는 가장 먼 두 당 거리에 비례하므로 따라 움직인다
+    this._distK=1;
+    const meanPD=()=>{ let t=0, m=0; for(let a=0;a<made.length;a++) for(let b=a+1;b<made.length;b++){ let d=0; for(let q=0;q<6;q++) d+=(made[a].cent[q]-made[b].cent[q])**2; t+=Math.sqrt(d); m++; } return m? t/m : 1; };
+    const pd0=meanPD();
+    { const SK=this.tune.sedimentK??1.0;
+      if(SK>0){ const idx=new Map(made.map((p,k)=>[p.id,k]));
+        const pull=made.map((p,k)=>{ const sd=seed[k]||{}, age=1-Math.exp(-(sd.since??15)/25), org=sd.org??0.45; return clamp(SK*(0.35+0.4*age+0.25*org), 0, 0.85); });
+        const fam=new Int32Array(N).fill(-1), byR=Array.from({length:NREG},()=>[]);
+        for(const i of adults){ const k=idx.get(this.party[i]); if(k!=null){ fam[i]=k; byR[this.region[i]].push(k); } }
+        for(let i=0;i<N;i++){ if(this.age[i]>=va) continue; const L=byR[this.region[i]]; if(L && L.length) fam[i]=L[(R.rnd()*L.length)|0]; }
+        // 떠도는 표 — 일체감 없는 지지자는 조금만 끈다(FL). 이들이 선거마다 옮겨 다니는 부동층이 된다
+        const FL=this.tune.sedimentFloat??0.3;
+        for(let pass=0; pass<3; pass++){
+          for(let i=0;i<N;i++){ const k=fam[i]; if(k<0) continue; const p=made[k], adult=this.age[i]>=va;
+            const a=(adult? Math.min(0.9, pull[k]*(this.pidParty && this.pidParty[i]===p.id? 1.25 : FL))*0.7 : Math.min(0.9, pull[k]*0.55*FL/0.8)*0.5);
+            for(let q=0;q<6;q++){ const f=PSY[q], t=this.mu[f]+p.cent[q]*this.sd[f], dv=(t-this[f][i])*a; if(!dv) continue;
+              this[f][i]=clamp(this[f][i]+dv); const bf=Sim.PSY_BASE[q]; if(this[bf]) this[bf][i]=clamp(this[bf][i]+dv); } }
+          const mu0=PSY.map(f=>this.mu[f]), sd0=PSY.map(f=>this.sd[f]);
+          this.recomputeStats&&this.recomputeStats();
+          for(const p of made) for(let q=0;q<6;q++){ const f=PSY[q]; p.cent[q]=(mu0[q]+p.cent[q]*sd0[q]-this.mu[f])/Math.max(1e-9,this.sd[f]); if(p.anchor) p.anchor[q]=p.cent[q]; } }
+        this._distK=clamp(meanPD()/Math.max(1e-6,pd0), 1, 3); } }   // 눈금 보정 — 정당 사이 거리가 몇 배로 늘었는지
     for(const p of made){ let n=0; for(const i of adults) if(this.party[i]===p.id) n++; p.support=n/Math.max(1,adults.length); p._seedShare=p.support; }
     // 호감 보정(밸런스) — 첫 달 지지 계산을 몇 번 시험 삼아 돌려, 지정 비율에서 벗어나는 만큼 정당 호감을 보정한다.
     // 시험은 되돌린다(상태·난수 모두). 보정값은 약 10년 반감기로 풀려 이후는 동역학이 이어받는다.
@@ -23219,7 +24346,10 @@ class Sim {
     const P=Sim._pp, R=Sim._presetR;
     return {
     // ════════ 아메리카 ════════
-    usa: Sim._patch({resource:0.14, cc:'US', structU:-1, names:{anglo:0.8,intl:0.05,generic:0.15}, form:'PRES',     regions:50, con:{districter:'legislature',fundLaw:'private',presTerm:4,presLimit:2,presOffset:0,method:'FPTP',lowerSeats:435,term:2,renewHalf:false,senate:'FEDERAL',senSeats:100,senTerm:6,senRenew:true,senClasses:3,senPower:1.0,majority:0.5,presRunoff:false,ecOn:true,ecMode:'wta',ecSize:538,ecMin:3,senFedMode:'equal',nomination:'open',primaryLaw:'closed'},
+    usa: Sim._patch({resource:0.14, cc:'US', 
+      // 지역 정서(10-xeno.js) — 흑인 인구 비율(2020 인구조사)과 오늘의 백인 배타 정서 기준값. 흑인 유권자 열에 아홉은 민주당
+      minority:{name:'흑인', share:0.124, excl:0.2, host:0.3, lean:{'민주당':7}, reg:{'캘리포니아':0.057,'텍사스':0.122,'플로리다':0.151,'뉴욕':0.148,'펜실베이니아':0.105,'일리노이':0.139,'오하이오':0.123,'조지아':0.310,'노스캐롤라이나':0.205,'미시간':0.135,'뉴저지':0.124,'버지니아':0.186,'워싱턴':0.040,'애리조나':0.045,'매사추세츠':0.065,'테네시':0.158,'인디애나':0.094,'메릴랜드':0.291,'미주리':0.112,'위스콘신':0.062,'콜로라도':0.038,'미네소타':0.066,'사우스캐롤라이나':0.250,'앨라배마':0.258,'루이지애나':0.314,'켄터키':0.079,'오리건':0.019,'오클라호마':0.070,'코네티컷':0.103,'유타':0.011,'아이오와':0.038,'네바다':0.093,'아칸소':0.149,'미시시피':0.366,'캔자스':0.055,'뉴멕시코':0.020,'네브래스카':0.048,'아이다호':0.007,'웨스트버지니아':0.035,'하와이':0.016,'뉴햄프셔':0.014,'메인':0.016,'로드아일랜드':0.057,'몬태나':0.004,'델라웨어':0.217,'사우스다코타':0.020,'노스다코타':0.031,'알래스카':0.029,'버몬트':0.013,'와이오밍':0.008}}, 
+      structU:-1, names:{anglo:0.8,intl:0.05,generic:0.15}, form:'PRES',     regions:50, con:{districter:'legislature',fundLaw:'private',presTerm:4,presLimit:2,presOffset:0,method:'FPTP',lowerSeats:435,term:2,renewHalf:false,senate:'FEDERAL',senSeats:100,senTerm:6,senRenew:true,senClasses:3,senPower:1.0,majority:0.5,presRunoff:false,ecOn:true,ecMode:'wta',ecSize:538,ecMin:3,senFedMode:'equal',nomination:'open',primaryLaw:'closed'},
               desc:'대통령제 · 소선거구 · 연방 상원(주별 2석, 1/3씩 개선, 대칭형)',
               seed:[ // 강한 양당제, 이념거리 큼
                 {name:'공화당',     share:0.47, age:[38, 48, 53], color:'#d02020', cent:[-0.45, 0.15, 0.40,  0.20, -0.10, -0.05], rad:0.20},
@@ -24373,7 +25503,7 @@ class Sim {
     this.minority=new Uint8Array(N);
     for(let i=0;i<N;i++) this.minority[i]= rnd()<pr[this.region[i]]? 1 : 0;
     this._minReg=Array.from(pr);
-    this.minorityInfo={name:M.name||'소수 집단', excl:M.excl??0.7};
+    this.minorityInfo={name:M.name||'소수 집단', excl:M.excl??0.7, lean:M.lean||null};
   }
   // 정당 효용에 더하는 소수 집단 정체성 — 같은 집단 정당 쪽으로, 다른 집단 정당에서 멀리
   _minorityU(i, p){
@@ -24385,7 +25515,11 @@ class Sim {
   _minorityLike(i, L, made){
     if(!this.minority || !this.minorityInfo) return L;
     const m=this.minority[i];
+    const LN=this.minorityInfo.lean;   // 소수 집단이 몰려 있는 기존 정당(미국 흑인 유권자의 민주당 같은) — 프리셋 자료
     for(let k=0;k<made.length;k++){ const mp=!!made[k].minorityParty; L[k]*= m? (mp? 6 : 0.45) : (mp? 0.03 : 1); }
+    // 배율로 곱하면 성향 거리(지수)에 묻힌다 — 몫으로 섞는다. 배율 7이면 소수 시민의 86%는 그 당에서 시작하고 나머지만 성향을 따른다
+    if(m && LN){ const w=made.map(p=>LN[p.name]||0), W=w.reduce((a,b)=>a+b,0);
+      if(W>0){ const q=1-1/Math.max(1.01,...w), z=L.reduce((a,b)=>a+b,0)||1; for(let k=0;k<made.length;k++) L[k]=(1-q)*L[k]/z + q*w[k]/W; } }
     return L;
   }
   // 소수 정당 판정 — 프리셋 표시가 없어도 지지자의 60% 이상이 소수 집단이면 소수 정당(40% 아래로 내려가면 해제)
@@ -24650,6 +25784,72 @@ class Sim {
       const ids=s=>made.filter(p=>p.id!==lead.id && C.st[p.id]===s).map(p=>p.id);
       this.govBlocs.push({id:'cpro', name:`친${C.Lname} 블록`, members:[lead.id, ...ids(1)], auto:true, camp:'pro'});
       this.govBlocs.push({id:'canti', name:`반${C.Lname} 블록`, members:ids(-1), auto:true, camp:'anti'}); }
+  }
+  // ════════ 지역 정서 — 다수 집단의 배타 정서(인종·민족 적대) ════════
+  // 미국 남부의 정치는 백인 다수의 인종 정서가 정했다. 키(V.O. Key, 1949)의 '인종 위협' 가설: 흑인 비율이 높은 군일수록 백인의 적대와
+  // 결집이 강했다. 그 정서는 정당을 갈랐고(딕시크랫 1948, 월리스 1968, 남부 전략), 투표권을 빼앗았고(짐 크로), 세대가 바뀌며 천천히 옅어졌다.
+  // 일반 규칙으로 둔다. 프리셋의 소수 집단 자료(minority)에 배타 정서 기준값(host)이 있을 때만 켠다(이스라엘처럼 host가 없으면 예전과 같다).
+  //   ① 시민마다 배타 정서(xeno, 0~1). 다수 집단만. 시작값 = 기준값 × (0.45 + 1.1 × 그 지역 소수 집단 비율/40%) + 부족성 − 개방성 + 잡음.
+  //      소수 집단이 많은 지역일수록 높다(인종 위협). 그 지역의 정서가 된다.
+  //   ② 장기 변화. 아이는 부모의 정서를 물려받되 바닥(0.12) 위의 몫이 한 세대에 25~45% 옅게(도시일수록 더). 어른도 해마다 1.5%쯤 옅어지고(접촉, 학력),
+  //      실업이 8%를 넘으면 다시 짙어진다(희생양). 정해진 시간표가 없다. 세대 교체 속도와 경제가 정한다.
+  //   ③ 투표. 다수 시민은 소수 집단 지지자가 많은 당을 정서만큼 꺼리고, 소수 시민은 우리 집단이 몰린 당에 끌리고('연결된 운명'), 가장 덜 배타적인 큰 당보다 배타적인 만큼 그 당을 꺼린다.
+  //      한 당이 소수 집단의 당이 되어 가면 배타적인 지지자가 빠져나간다. 재정렬이 저절로 생긴다(남부 민주당 → 공화당).
+  //   ④ 투표 억압. 지역 정서가 아주 짙으면(다수 평균 0.55 넘게) 그 지역 소수 시민의 투표가 막힌다(최대 85%). 정서가 옅어지면 풀린다.
+  //   ⑤ 지역 날개(10-thirdcand.js)는 이념 거리에 정서 차이를 더해 본다. 당이 소수 집단 쪽으로 가는데 한 지역 지지층만 짙게 남으면 그 지역이 떨어져 나간다.
+  static XENO_FLOOR=0.12;   // 정서가 옅어지는 바닥 — 접촉과 세대가 지워도 남는 몫
+  _seedXeno(P){
+    this.xeno=null; this._xenoInfo=null; this._xenoReg=null;
+    const M=P && P.minority; if(!M || M.host==null || !this.minority || this.minority.length!==N) return;
+    const H0=clamp(+M.host||0), z=new Float64Array(6); this.recomputeStats();
+    this.xeno=new Float32Array(N);
+    for(let i=0;i<N;i++){ if(this.minority[i]){ this.xeno[i]=0.03*rnd(); continue; }
+      const t=clamp((this._minReg[this.region[i]]||0)/0.4,0,1); this.zvec(i,z);
+      this.xeno[i]=clamp(H0*(0.45+1.1*t) + 0.08*z[3] - 0.07*z[0] + gauss(0,0.1)); }
+    this._xenoInfo={name:M.name||'소수 집단', H0, gen:M.gen??0.3};
+    this._xenoRegCalc(); this._xenoImages();
+  }
+  _xenoOn(){ return !!(this.xeno && this.xeno.length===N && this.minority && this.minority.length===N && this._xenoInfo); }
+  _xenoRegCalc(){ const s=new Float64Array(NREG), c=new Float64Array(NREG);
+    for(let i=0;i<N;i++){ if(this.minority[i] || this.age[i]<18) continue; s[this.region[i]]+=this.xeno[i]; c[this.region[i]]++; }
+    this._xenoReg=Array.from(s,(v,r)=>+(c[r]? v/c[r] : 0).toFixed(4)); }
+  // 정당의 얼굴 — 소수 집단과 다수 집단의 지지 격차, 다수 지지자의 평균 정서
+  _xenoImages(){ const tot=new Map(), mn=new Map(), xs=new Map(), xm=new Map(); let A=0, AM=0;
+    for(let i=0;i<N;i++){ if(this.age[i]<18) continue; A++; if(this.minority[i]) AM++; const q=this.party[i]; if(q<0) continue;
+      tot.set(q,(tot.get(q)||0)+1); if(this.minority[i]) mn.set(q,(mn.get(q)||0)+1); else { xs.set(q,(xs.get(q)||0)+this.xeno[i]); xm.set(q,(xm.get(q)||0)+1); } }
+    for(const p of this.parties){ if(p.id<0) continue; const t=tot.get(p.id)||0; if(t<8){ p._minImg=0; p._xenoImg=0; continue; }
+      // '소수 집단의 당'인 정도 = 소수 시민 가운데 그 당 지지 비율 − 다수 시민 가운데 그 당 지지 비율(인종 격차). 미국 민주당은 오늘 0.5쯤
+      const a=(mn.get(p.id)||0)/Math.max(1,AM), b=(t-(mn.get(p.id)||0))/Math.max(1,A-AM);
+      p._minImg=+clamp(a-b,0,1).toFixed(4);
+      p._xenoImg=+((xs.get(p.id)||0)/Math.max(1,xm.get(p.id)||0)).toFixed(4); }
+    // 소수 시민은 가장 덜 배타적인 큰 당과 견준다 — 절대값이 아니라 차이(1960년대 흑인 유권자가 민주당으로 한꺼번에 옮긴 것은 두 당의 차이가 벌어졌을 때다)
+    const big=this.parties.filter(p=>p.id>=0 && (p.support||0)>=0.05 && (tot.get(p.id)||0)>=8); this._xenoMin= big.length? Math.min(...big.map(p=>p._xenoImg||0)) : 0; }
+  // 투표 효용
+  _xenoU(i, p){ const K=this.tune.xenoK??1;
+    if(this.minority[i]) return K*(3.5*(p._minImg||0) - 5*Math.max(0,(p._xenoImg||0)-(this._xenoMin||0)));   // 우리 집단의 당(연결된 운명) + 덜 배타적인 쪽
+    if(p.minorityParty) return 0;   // 소수 집단 정당은 진영 규칙(10-camps.js)이 따로 본다
+    return -K*1.6*this.xeno[i]*(p._minImg||0); }
+  // 투표 억압 — 그 지역 소수 시민의 투표 참여 배율
+  _xenoTurn(i){ if(!this._xenoReg || !this.minority[i]) return 1; const h=this._xenoReg[this.region[i]]||0; return 1-0.85*clamp((h-0.55)/0.3,0,1); }
+  // 새 시민 — 부모(다수 집단이면)나 그 지역 다수의 정서를 옅게 물려받는다
+  _xenoBirth(i, parent, reg){
+    if(this.minority[i]){ this.xeno[i]=0.03*rnd(); return; }
+    const base= (parent>=0 && !this.minority[parent])? this.xeno[parent] : ((this._xenoReg && this._xenoReg[reg]) || 0);
+    const RT=REGION_TRAITS[reg]||{}, g=(this._xenoInfo.gen)*(0.6+0.8*(RT.urban??0.5)), F=Sim.XENO_FLOOR;
+    this.xeno[i]=clamp(F+(base-F)*(1-g) + gauss(0,0.07)); }
+  stepXeno(){
+    if(this.xenoOn===false || !this._xenoOn()) return;
+    if(this.tick%3===0) this._xenoImages();
+    if(this.tick%12!==0) return;
+    const U=this.S.unemployment||5, scape=0.006*clamp((U-8)/6,0,1);
+    for(let i=0;i<N;i++){ if(this.minority[i] || this.age[i]<18) continue;
+      const RT=REGION_TRAITS[this.region[i]]||{}, contact=0.011+0.008*(RT.urban??0.5)*(0.5+(this.education[i]||0)), x=this.xeno[i];
+      this.xeno[i]=clamp(x - contact*Math.max(0, x-Sim.XENO_FLOOR) + scape*(0.5+(this.resentment[i]||0))); }
+    const prev=this._xenoReg; this._xenoRegCalc();
+    // 억압이 풀리는 순간을 기록한다 — 지역 정서가 문턱(0.55) 아래로 내려갈 때(한 지역에 한 번)
+    if(prev){ const F=this._xenoInfo.fell||(this._xenoInfo.fell=[]);
+      for(let r=0;r<NREG;r++) if(prev[r]>=0.55 && this._xenoReg[r]<0.55 && !F.includes(r)){ F.push(r); this.chron(`${REGION_NAMES[r]||r}에서 ${this._xenoInfo.name} 투표를 막던 벽이 무너지다`);
+        this.pushNews(3,'norm',`<b>${REGION_NAMES[r]||r}</b>에서 ${this._xenoInfo.name} 유권자가 투표소에 들어간다. 그 지역 다수의 정서가 옅어지면서 막던 벽이 무너졌다`); } }
   }
   // ════════ 분열 출마 — 같은 간판, 두 날개 ════════
   // 한 당이 갈라졌는데 어느 쪽도 당을 떠나지 않는다. 둘 다 '우리가 진짜 ○○당'이라며 같은 간판을 걸고 따로 후보를 낸다.
@@ -24930,6 +26130,155 @@ class Sim {
       return {base:r.base, a:A&&{name:A.name, color:A.color, seats:A.seats||0, sup:A.support||0}, b:B&&{name:B.name, color:B.color, seats:B.seats||0, sup:B.support||0},
         since:r.sinceY, elec:r.elec||0, heat:r.heat, issue:r.issue&&r.issue.name, why:r.why, last:r.last||null, na:r.na}; }),
       log:(this._schLog||[]).slice(-20)};
+  }
+  // ════════ 대선 제3후보 — 아웃사이더 · 지역 날개 · 경선 불복 ════════
+  // 예전 대선엔 정당만 나왔고, 가망 없는 후보의 표는 주마다 전략 투표로 말라 죽었다. 미국 판 80년 두 번(대선 40번)에 4%를 넘은 제3후보가 없었다.
+  // 실제로는 대선마다 넷에 하나꼴로 제3후보가 5%를 넘었다(1912 루스벨트 27, 1924 라폴레트 17, 1968 월리스 13.5, 1980 앤더슨 6.6, 1992 페로 19).
+  // 세 갈래를 일반 규칙으로 둔다. 셋 다 '대선 탈것' 정당(presVehicle)을 만든다. 총선 후보는 내지 않는다(listOnly — 지지자는 하원에선 가까운 큰 당을 찍는다).
+  //   ① 아웃사이더(페로형) — 불신이 깊고 일체감 약한 불만층이 두껍고, 큰 두 당 후보가 다 미덥지 않고, 경제가 흔들릴 때 돈과 명성을 가진 인물이 무소속으로 나온다.
+  //      '메시지를 보내는 표'라 첫 출마엔 전략 투표가 60% 덜 먹힌다. 8% 넘게 얻으면 정당으로 남는다(개혁당 1995). 못 얻으면 흩어진다.
+  //   ② 지역 날개(서먼드 1948 · 월리스 1968형) — 큰 당의 한 지역 지지층이 당 노선과 멀어지면(지지층 무게중심이 당 자리에서 0.45 넘게)(뜨거운 쟁점에서 당이 옮겨 가면) 그 지역에서만 따로 대선 후보를 낸다.
+  //      자기 지역에선 경쟁력이 있어 전략 투표가 거의 안 먹히고 선거인단을 빼앗아 간다. 끝나면 대개(75%) 모당으로 돌아간다(딕시크랫 1952).
+  //   ③ 경선 불복(루스벨트 1912형) — 큰 당 안에서 20% 넘는 계파의 야심 큰 지도자가, 당 중심과 멀리 떨어진 채 지명에서 밀릴 판이면 계파를 데리고 나와 출마한다.
+  //      표가 갈려 상대 당이 어부지리를 얻는다. 모당보다 많이 얻으면 남고, 아니면 대개(60%) 돌아간다(진보당 1916 복귀).
+  // 나라 이름은 없다. 대통령을 직접 뽑는 체제(대통령제·준대통령제)의 자유·결함 민주주의에서만, 대선 4~14개월 전 창에서 판단한다.
+  stepThirdCandidates(){
+    if(this.thirdCandOn===false || this.partyLock) return;
+    if(!(this.govForm==='PRES' || this.govForm==='SEMI') || !['LIBDEM','FLAWED'].includes(this.regime)) return;
+    if(this.lastPresElection===undefined || this.lastPresElection<-900) return;
+    const T=this._tc||(this._tc={cycle:-1, done:{}, seen:0});
+    // 대선이 끝났으면 탈것들의 운명을 정한다
+    const PL=this.presLog||[]; if(PL.length && PL.length!==T.seen){ T.seen=PL.length; this._tcResolve(PL[0]); }
+    const D=this.lastPresElection+this.presInterval-this.tick;
+    if(T.cycle!==this.lastPresElection){ T.cycle=this.lastPresElection; T.done={}; }
+    if(D<4 || D>14) return;
+    if(this.parties.filter(p=>p.id>=0).length>=this.maxParties) return;
+    const R=this.rs('thirdCand');
+    if(!T.done.out) this._tcOutsider(R, D, T);
+    if(!T.done.reg) this._tcRegion(R, D, T);
+    if(!T.done.bolt) this._tcBolt(R, D, T);
+  }
+  _tcMajors(){ return this.parties.filter(p=>p.id>=0 && !p.presVehicle && (p.support||0)>=0.18).sort((a,b)=>b.support-a.support); }
+  _tcJ(w,a,b){ const k=String(w).charCodeAt(String(w).length-1); return (k>=0xAC00 && k<=0xD7A3 && (k-0xAC00)%28)? a : b; }
+  _tcVehicle(kind, cent, o){
+    const np={ id:this.nextPartyId++, name:o.name, slogan:o.slogan||'두 당 말고 다른 길', color:o.color||this._pickColor(), cent:Float64Array.from(cent), rad:o.rad??0.35,
+      support:0, seats:0, founded:this.year(), lowStreak:0, home:o.home??-1, listOnly:true, flash:kind==='out', presVehicle:kind, vehMother:o.mother??null, vehHome:o.vehHome||null,
+      stratResist:o.resist??0.5, valence:o.valence??0.2, discipline:0.6, factionPressure:0.3, leader:o.leader||null, personal:true };
+    if(np.leader){ np.leader.office='leader'; }
+    this.parties.push(np); this.lastFound=this.tick;
+    this.pushPartyLog({name:np.name, color:np.color, born:this.year(), died:null, pid:np.id, from:o.mother??undefined, kind:'대선 출마'});
+    return np;
+  }
+  // ① 아웃사이더
+  _tcOutsider(R, D, T){
+    const v=new Float64Array(6), dis=[]; let n=0;
+    for(let i=0;i<N;i++){ if(this.age[i]<18) continue; n++;
+      const weak=!this.pidParty || this.pidParty[i]<0 || (this.pid[i]||0)<0.25 || (this.retroEval? this.retroEval[i] : 0)<-0.2; if(!weak || (this.trust? this.trust[i] : 0.5)>0.42) continue;
+      this.zvec(i,v); dis.push([i, Float64Array.from(v)]); }
+    if(n<50) return;
+    const M=this._tcMajors().slice(0,2), meh=M.length? M.reduce((a,p)=>a+((p.leader&&p.leader.integrity)||0.5)+((p.leader&&p.leader.charisma)||0.5),0)/(2*M.length) : 0.5;
+    const P=clamp((dis.length/n-0.10)/0.2,0,1)*0.6 + clamp((0.55-meh)/0.15,0,1)*0.25 + clamp(((this.S.unemployment||5)-6)/5,0,1)*0.15;
+    if(R.rnd() > (0.03+0.22*P)/10) return;          // 창 10개월 동안 다 합쳐 한 주기에 3~25%
+    T.done.out=true;
+    const cent=new Float64Array(6); for(const [,z] of dis) for(let k=0;k<6;k++) cent[k]+=z[k]/dis.length; for(let k=0;k<6;k++) cent[k]+=(R.rnd()-0.5)*0.3;
+    // 다시 나오는 사람 — 지난번에 많이 얻었을수록, 아직 젊을수록(페로 1992·1996, 네이더 2000·2004·2008)
+    const back=this._tcAlum(T, a=>a.kind==='out'), again=back && R.rnd()<clamp(0.2+back.best/25,0,0.85);
+    if(again) for(let k=0;k<6;k++) cent[k]=0.5*cent[k]+0.5*(back.cent[k]||0);
+    const L= again? this._tcRevive(back) : this._makeLeader(null, null); if(!again){ L.charisma=clamp(0.68+0.27*R.rnd()); L.integrity=clamp(0.5+0.3*R.rnd()); L.outsider=true; }
+    const sur=String(L.name).split(' ').pop();
+    const np=this._tcVehicle('out', cent, {name:`무소속 ${sur}`, slogan:'정치인 말고 해결사를', leader:L, resist:0.6, valence:0.35+0.55*L.charisma*Math.max(0.5,P)+(again? 0.06*Math.min(3,back.runs) : 0)});
+    let moved=0, adults=0; for(let i=0;i<N;i++) if(this.age[i]>=18) adults++;
+    for(const [i,z] of dis){ const own=this.parties.find(p=>p.id===this.party[i]); const dO= own? Math.sqrt(own.cent.reduce((a,c,k)=>a+(z[k]-c)**2,0)) : 9;
+      const dN=Math.sqrt(cent.reduce((a,c,k)=>a+(z[k]-c)**2,0)); if(dN<dO*1.1 && R.rnd()<0.55){ this.party[i]=np.id; this.loyalty[i]=0.35; moved++; } }
+    np.support=moved/Math.max(1,adults);
+    if(again){ this.pushNews(4,'sev2',`<b>${L.name}</b>, 다시 무소속으로 대선 출마(${back.runs+1}번째). 지난번 ${back.last.toFixed(1)}%. "아직 안 끝났다"`); this.chron(`${L.name}, ${back.runs+1}번째 대선 출마`); }
+    else { this.pushNews(4,'sev2',`<b>${L.name}</b>, 무소속으로 대선 출마. "두 당 다 고장 났다." 불만층 ${(dis.length/n*100).toFixed(0)}%가 지켜본다`); this.chron(`무소속 ${L.name} 대선 출마`); }
+  }
+  // ② 지역 날개
+  _tcRegion(R, D, T){
+    const v=new Float64Array(6), XN=this._xenoOn && this._xenoOn();   // 지역 정서(10-xeno.js) — 지지층의 정서가 당의 얼굴보다 짙으면 그만큼 멀다
+    let best=null;
+    for(const p of this._tcMajors()){
+      const c=Array.from({length:NREG},()=>new Float64Array(6)), cnt=new Float64Array(NREG), tot=new Float64Array(NREG), xs=new Float64Array(NREG), xc=new Float64Array(NREG);
+      for(let i=0;i<N;i++){ if(this.age[i]<18) continue; tot[this.region[i]]++; if(this.party[i]!==p.id) continue; this.zvec(i,v); const r=this.region[i]; cnt[r]++; for(let k=0;k<6;k++) c[r][k]+=v[k];
+        if(XN && !this.minority[i]){ xs[r]+=this.xeno[i]; xc[r]++; } }
+      const ns=[...cnt].reduce((a,b)=>a+b,0)||1;
+      for(let r=0;r<NREG;r++){ if(cnt[r]<25 || cnt[r]/Math.max(1,tot[r])<0.3 || cnt[r]/ns>0.45) continue;
+        for(let k=0;k<6;k++) c[r][k]/=cnt[r];
+        const xg= (XN && xc[r]>=10)? Math.max(0, xs[r]/xc[r]-(p._xenoImg||0)-0.08) : 0, d=this.partyDist(c[r], p)+1.6*xg, sc=d*cnt[r]/Math.max(1,tot[r]); if(d>=0.45 && (!best || sc>best.sc)) best={p, r, d, sc, cent:c[r], wx: xc[r]? xs[r]/xc[r] : 0}; } }
+    if(!best) return;
+    if(R.rnd() > 0.3*clamp((best.d-0.45)/0.35,0,1)/10) return;
+    T.done.reg=true;
+    const {p, r, cent, wx}=best, px=p._xenoImg||0, XW=XN? 2.56 : 0, rn=REGION_NAMES[r]||`${r+1}구역`;
+    // 같은 날개가 이웃 지역에도 있으면 함께 — 지지자 무게중심이 날개 쪽에 가까운 지역
+    const home=[r], near=[];
+    for(let q=0;q<NREG;q++){ if(q===r) continue; let n=0; const m=new Float64Array(6); let mx=0, nx=0; for(let i=0;i<N;i++){ if(this.region[i]!==q || this.party[i]!==p.id || this.age[i]<18) continue; this.zvec(i,v); n++; for(let k=0;k<6;k++) m[k]+=v[k]; if(XN && !this.minority[i]){ mx+=this.xeno[i]; nx++; } }
+      if(n<25) continue; for(let k=0;k<6;k++) m[k]/=n; mx/=Math.max(1,nx); let dw=XW*(mx-wx)**2, dp=XW*(mx-px)**2; for(let k=0;k<6;k++){ dw+=(m[k]-cent[k])**2; dp+=(m[k]-p.cent[k])**2; } if(dw<dp*0.4) near.push([q, dw/dp]); }
+    near.sort((a,b)=>a[1]-b[1]); for(const [q] of near.slice(0,2)) home.push(q);   // 날개는 지역이다 — 핵심 지역 하나에 가장 닮은 이웃 둘까지(딕시크랫은 남부 4개 주)
+    const back=this._tcAlum(T, a=>a.kind==='region' && a.mother===p.name && (a.home||[]).includes(r)), again=back && R.rnd()<0.65;   // 같은 지역의 같은 얼굴(월리스 1968 → 1972)
+    const L= again? this._tcRevive(back) : this._makeLeader(null, p); if(!again){ L.charisma=clamp(0.55+0.35*R.rnd()); L.homeReg=r; }
+    const np=this._tcVehicle('region', cent, {name:`주권 ${p.name}`, slogan:`${rn}의 길은 ${rn}이 정한다`, color:p.color, mother:p.id, home:r, vehHome:home, leader:L, resist:0.3, valence:0.3});
+    let moved=0, adults=0; for(let i=0;i<N;i++) if(this.age[i]>=18) adults++;
+    for(let i=0;i<N;i++){ if(this.party[i]!==p.id || this.age[i]<18) continue; const inH=home.includes(this.region[i]); this.zvec(i,v);
+      const xi= (XN && !this.minority[i])? this.xeno[i] : px; let dw=XW*(xi-wx)**2, dp=XW*(xi-px)**2; for(let k=0;k<6;k++){ dw+=(v[k]-cent[k])**2; dp+=(v[k]-p.cent[k])**2; }
+      if(dw<dp*(inH? 1.25 : 1) && R.rnd()<(inH? 0.85 : 0.1)){ this.party[i]=np.id; this.loyalty[i]=0.45; moved++; } }
+    // 정서로 일어선 날개는 다른 당 지지자도 데려간다 — 월리스 1968은 남부 민주당원만이 아니라 북부 공장의 백인 노동자와 공화당원도 끌었다
+    if(XN && wx-px>0.1) for(let i=0;i<N;i++){ if(this.age[i]<18 || this.minority[i] || this.party[i]===np.id || this.party[i]===p.id || !home.includes(this.region[i]) || this.xeno[i]<wx-0.05) continue;
+      if(R.rnd()<0.3){ this.party[i]=np.id; this.loyalty[i]=0.4; moved++; } }
+    np.support=moved/Math.max(1,adults);
+    this.pushNews(4,'sev2',`<b>${p.name}</b> ${rn} 지부, 따로 대선 후보를 낸다: <b>${L.name}</b>(${np.name})${again? `, ${back.runs+1}번째 출마` : ''}. "당이 우리를 버렸다." ${home.length>1? `${home.length}개 지역에서` : `${rn}에서`} 선거인단을 노린다`);
+    this.chron(`${rn}의 ${p.name} 날개, 독자 대선 출마`);
+  }
+  // ③ 경선 불복
+  _tcBolt(R, D, T){
+    if(!this.factionsOn) return;
+    let best=null;
+    for(const p of this._tcMajors()){ for(const f of (p.factions||[])){ if(f.dom || f.share<0.2 || !f.leader || (f.leader.ambition||0)<0.5) continue;
+      const d=this.partyDist(f.cent, p); if(d<0.4) continue; const s=(f.share-0.2)/0.2+(d-0.4)/0.4+((f.leader.ambition||0)-0.5)/0.3; if(!best || s>best.s) best={p, f, s}; } }
+    if(!best) return;
+    if(R.rnd() > (0.04+0.2*clamp(best.s/3,0,1))/10) return;
+    T.done.bolt=true;
+    const {p, f}=best, n0=this.parties.length;
+    this._factionSplit(p, f);
+    if(this.parties.length===n0) return;
+    const np=this.parties[this.parties.length-1]; np.presVehicle='bolt'; np.personal=true; np.vehMother=p.id; np.stratResist=0.5; np.valence=Math.max(np.valence||0, 0.3);
+    this.pushNews(4,'sev2',`<b>${f.leader.name}</b>, 지명 경쟁에서 밀리자 <b>${p.name}</b>${this._tcJ(p.name,'을','를')} 박차고 나와 <b>${np.name}</b>${this._tcJ(np.name,'으로','로')} 대선 출마`);
+    this.chron(`${f.leader.name} 경선 불복 출마`);
+  }
+  // 출마했던 사람의 기록 — 캠프가 흩어져도 사람은 남는다(유진 뎁스는 다섯 번 나왔다)
+  _tcRemember(p, v){ const L=p.leader; if(!L) return; const T=this._tc||(this._tc={cycle:-1, done:{}, seen:(this.presLog||[]).length}); const A=T.alum||(T.alum=[]); let a=A.find(x=>x.name===L.name && x.born===L.born);
+    const M=this.parties.find(q=>q.id===p.vehMother);
+    if(!a){ a={name:L.name, born:L.born, charisma:L.charisma, integrity:L.integrity, ambition:L.ambition, kind:p.presVehicle, mother:M? M.name : null, home:p.vehHome||null, runs:0, best:0}; A.push(a); }
+    a.runs=L.runs||a.runs+1; a.best=Math.max(a.best, v); a.last=v; a.lastY=this.year(); a.cent=Array.from(p.cent, x=>+x.toFixed(3));
+    if(A.length>24) A.splice(0, A.length-24); }
+  _tcAlum(T, ok){ const y=this.year(), busy=new Set(this.parties.map(q=>q.leader && q.leader.name).filter(Boolean));
+    return ((this._tc||{}).alum||[]).filter(a=>ok(a) && y-a.born<76 && y-(a.lastY||-99)<=16 && !busy.has(a.name)).sort((a,b)=>b.best-a.best)[0]||null; }
+  _tcRevive(a){ const L=this._makeLeader(null, null); Object.assign(L, {name:a.name, born:a.born, charisma:a.charisma, integrity:a.integrity, ambition:a.ambition, runs:a.runs, outsider:a.kind==='out'}); return L; }
+  // 대선이 끝난 뒤 — 남을지, 돌아갈지, 흩어질지
+  _tcResolve(e){
+    const R=this.rs('thirdCand'), pct=id=>{ const x=(e.shares||[]).find(s=>s.id===id); return x? x.pct : 0; };
+    for(const p of this.parties.filter(q=>q.id>=0 && q.presVehicle)){
+      const v=pct(p.id), M=this.parties.find(q=>q.id===p.vehMother), ev=e.ec? ((e.ec.rows||[]).find(r=>r.id===p.id)||{}).ev||0 : 0;
+      const tag=`${v.toFixed(1)}%${ev? `, 선거인 ${ev}명` : ''}`;
+      if(p.leader){ p.leader.runs=(p.leader.runs||0)+1; this._tcRemember(p, v); }
+      if(p.presVehicle==='out'){
+        if(v>=8){ p.presVehicle=null; p.listOnly=false; p.stratResist=0;
+          // 캠프 이름(무소속 ○○)은 정당 이름이 아니다 — 새 당명을 짓는다(페로 캠프 → 개혁당)
+          const old=p.name, taken=new Set(this.parties.map(q=>q.name)); let nm=null;
+          for(let k=0;k<6 && !nm;k++){ const c=this.nameParty(p.cent, p.rad??0.35, {origin:'new', leader:p.leader? String(p.leader.name).split(' ').pop() : null}).name; if(c && !taken.has(c)) nm=c; }
+          if(nm){ p.name=String(nm).slice(0,16); const lg=(this.partyLog||[]).find(l=>l.pid===p.id && !l.died); if(lg) lg.name=p.name; }
+          this.pushNews(3,'norm',`<b>${old}</b> 대선 ${tag}. 지지자들이 흩어지지 않고 <b>${p.name}</b>${this._tcJ(p.name,'을','를')} 세운다`); this.chron(`${old}, 대선 ${tag} 뒤 ${p.name} 창당`); }
+        else { this.pushNews(2,'norm',`<b>${p.name}</b> 대선 ${tag}. 캠프가 해산한다`); this.dissolveParty(p, '대선 뒤 해산'); }
+      } else if(M && (p.presVehicle==='region' || p.presVehicle==='bolt')){
+        const back= p.presVehicle==='region'? R.rnd()<0.75 : (v<pct(M.id) && R.rnd()<0.6);
+        if(back){ for(let i=0;i<N;i++) if(this.party[i]===p.id){ this.party[i]=M.id; } this._moveSeats && p.seats>0 && this._moveSeats(p, M, p.seats);
+          const lg=(this.partyLog||[]).find(l=>l.pid===p.id && !l.died); if(lg){ lg.died=this.year(); lg.why='복귀'; lg.into=M.id; }
+          this.parties=this.parties.filter(q=>q!==p);
+          this.pushNews(3,'norm',`<b>${p.name}</b> 대선 ${tag}. ${M.name}${this._tcJ(M.name,'으로','로')} 돌아간다`); this.chron(`${p.name}, ${M.name}${this._tcJ(M.name,'으로','로')} 복귀`); }
+        else { p.presVehicle=null; p.listOnly=false; p.stratResist=0; p.vehMother=null;
+          this.pushNews(3,'sev2',`<b>${p.name}</b> 대선 ${tag}. 돌아가지 않고 따로 선다`); this.chron(`${p.name}, 독자 정당으로`); }
+      } else { p.presVehicle=null; p.listOnly=false; }
+    }
   }
   // ════════ 나라 조립 — 지역마다 정치 성향을 직접 넣는다 ════════
   // 정당 지지율이 아니라 이념 좌표로 넣는다. 4축(경제 좌↔우 · 사회 진보↔보수 · 포퓰리즘 · 민족주의 — 프리셋 정당 좌표와 같은 축)을
@@ -37305,7 +38654,7 @@ Object.assign(UI, {
       <button class="btn primary" id="bldGo" style="width:100%">🏛 나라 세우기</button>
       ${typeof HIST_SCEN!=='undefined'? `<div style="margin-top:12px;padding:8px 10px;border-radius:10px;background:rgba(255,214,102,0.06);border:1px solid rgba(255,214,102,0.25)"><div class="bldRow" style="margin:0"><span>📜 역사 시나리오</span><select id="bldScen">${HIST_SCEN.map(x=>`<option value="${x.id}">${x.label}</option>`).join('')}</select><button class="cOpt" id="bldScenGo">▶ 바로 세우기</button></div><div class="mut10" id="bldScenDesc" style="margin-top:3px"></div></div>` : ''}
       ${typeof ALT_PEOPLES!=='undefined'? `<div style="margin-top:8px;padding:8px 10px;border-radius:10px;background:rgba(120,200,255,0.06);border:1px solid rgba(120,200,255,0.25)">
-        <div class="bldRow" style="margin:0;flex-wrap:wrap;gap:4px"><span>🎲 가상 역사</span><select id="bldAltP"><option value="">민족: 표에서 무작위</option><option value="@inv">민족: 완전히 새로 짓기(논리)</option>${ALT_PEOPLES.map(p=>`<option value="${p.id}">${p.noun? p.noun+'('+p.e+')' : p.e}</option>`).join('')}</select><select id="bldAltE"><option value="">시대 무작위</option>${Object.entries(ALT_ERAS).map(([k,e])=>`<option value="${k}">${e.label}</option>`).join('')}</select></div>
+        <div class="bldRow" style="margin:0;flex-wrap:wrap;gap:4px"><span>🎲 가상 역사</span><select id="bldAltP"><option value="">민족: 표에서 무작위</option><option value="@inv">민족: 완전히 새로 짓기(논리)</option>${(()=>{ const L=typeof ALT_REG_LABEL!=='undefined'? ALT_REG_LABEL : {}, by={}; ALT_PEOPLES.forEach(p=>{ const r=p.reg||'etc'; (by[r]=by[r]||[]).push(p); }); return Object.keys(L).concat(['etc']).filter(r=>by[r]).map(r=>`<optgroup label="${L[r]||'기타'}">${by[r].map(p=>`<option value="${p.id}">${p.noun? p.noun+'('+p.e+')' : p.e}</option>`).join('')}</optgroup>`).join(''); })()}</select><select id="bldAltE"><option value="">시대 무작위</option>${Object.entries(ALT_ERAS).map(([k,e])=>`<option value="${k}">${e.label}</option>`).join('')}</select></div>
         <div class="bldRow" id="bldAltLandRow" style="margin:4px 0 0;display:none;gap:4px"><span>땅</span><select id="bldAltLand"><option value="">무작위</option>${Object.keys(WORLD_ADM).filter(k=>!/_\d+$/.test(k) && WORLD_ADM[k].r.length>=4 && WORLD_ADM[k].r.length<=70).map(k=>[k,String(WORLD_ADM[k].n).split(' — ')[0]]).sort((a,b)=>a[1].localeCompare(b[1],'ko')).map(([k,n])=>`<option value="${k}">${n}</option>`).join('')}</select></div>
         <div class="bldRow" style="margin:4px 0 0;gap:4px"><span>씨앗</span><input type="text" id="bldAltSeed" placeholder="비우면 무작위, 같은 씨앗이면 같은 나라" style="flex:1;min-width:0"><button class="cOpt" id="bldAltGo">🎲 짓기</button></div>
         <div class="mut10" id="bldAltDesc" style="margin-top:4px;line-height:1.5"></div></div>` : ''}
