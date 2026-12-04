@@ -1084,7 +1084,7 @@ body.modeWatch #btnBranch{display:none}
               <span class="chipBar" style="margin-left:auto;margin-bottom:0">
                 <button class="viewChip sel" data-map="support">정당 지지</button>
                 <button class="viewChip" data-map="gov">주지사</button>
-                <button class="viewChip" data-map="assem">지방의회</button>
+                <button class="viewChip" data-map="assem">지방의회</button><button class="viewChip" data-map="tri">주 권력</button>
                 <button class="viewChip" data-map="grievance">분리 압력</button>
                 <button class="viewChip" data-map="estate">신분 분포</button>
                 <button class="viewChip mLblTog" type="button">이름</button>
@@ -3851,7 +3851,15 @@ function scenarioVote(sc, G){
       for(const j of u.js){ const r=G.R[j], q=H.at.get(r.key+'@'+r.i); if(q==null) continue; const p=r.row[1]||0.001, row=H.T.wk[q][3]; w+=p;
         for(let c=0;c<sc.vote.cols.length;c++){ const toB=SP && c===SP.col && SP.wk.includes(H.T.wk[q][0]); a[toB? nc-1 : c]+=p*row[c]; } }   // 한 칸에 적힌 두 정당 — 지역으로 가른다
       return w? a.map(x=>+(x/w).toFixed(2)) : null; });
-    return {el:H.T.label, p:SP? sc.vote.cols.concat([SP.to]) : sc.vote.cols, v}; }
+    // 자료에 없는 지역(그해 주민 투표가 없던 곳 — 1860 사우스캐롤라이나는 주의회가 선거인을 골랐다)은 가장 가까운 세 지역의 평균으로 채운다(30차).
+    //   예전엔 비워 둬서 시작 지지가 전국 비율로 뿌려졌고, 노예주의 공화당이 40%로 시작했다
+    if(v.some(x=>!x)){ const cen=G.units.map(u=>{ let a=0,b=0,n=0; for(const j of u.js){ const r=G.R[j], X=(typeof cuGet==='function')? cuGet(r.key) : null, g=X && X.D && X.D.geo? X.D.geo[r.i] : null; if(g){ a+=g[0]; b+=g[1]; n++; } } return n? [a/n,b/n] : null; });
+      v.forEach((x,k)=>{ if(x || !cen[k]) return; const nb=v.map((y,q)=>y && cen[q]? [q, Math.hypot(cen[q][0]-cen[k][0], cen[q][1]-cen[k][1])] : null).filter(Boolean).sort((a,b)=>a[1]-b[1]).slice(0,3);
+        if(nb.length) v[k]=v[nb[0][0]].map((_,c)=>+(nb.reduce((s,[q])=>s+v[q][c],0)/nb.length).toFixed(2)); }); }
+    // 지역마다 실제 투표 수 — 전국 득표율은 표로 잰 것이라 지역 비중도 표로 맞춘다(1912 남부는 인구에 비해 표가 아주 적었다)
+    const qp=new Map(); for(const u of G.units) for(const j of u.js){ const r=G.R[j], q=H.at.get(r.key+'@'+r.i); if(q!=null) qp.set(q,(qp.get(q)||0)+(r.row[1]||0.001)); }   // 자료 한 줄(주)이 여러 조각에 걸치면 인구로 나눈다
+    const wv=G.units.map(u=>{ let t=0; for(const j of u.js){ const r=G.R[j], q=H.at.get(r.key+'@'+r.i); if(q==null) continue; t+=(+H.T.wk[q][2]||0)*(r.row[1]||0.001)/Math.max(1e-9, qp.get(q)||1); } return t; });
+    return {el:H.T.label, p:SP? sc.vote.cols.concat([SP.to]) : sc.vote.cols, v, wv: wv.every(x=>x>0)? wv : null}; }
   if(sc.vote.seats){ const S=(typeof HIST_SEATS!=='undefined')? HIST_SEATS.find(x=>x.id===sc.vote.seats) : null; if(!S) return null;
     const K=S.parties.length, tot=new Array(K).fill(0); S.units.forEach(([,w])=>w.forEach((x,k)=>tot[k]+=x)); const T=tot.reduce((a,b)=>a+b,0), ns=tot.map(x=>x/T), m=S.m||4;
     const natSum=S.nat.reduce((a,b)=>a+b,0);
@@ -5832,7 +5840,7 @@ for(const y in US_HIST_DATA) HIST_LEAN.push(US_HIST_DATA[y].lean);
 HIST_SETS.ushist='🇺🇸 미국사';
 function USH(year, o){
   const D=US_HIST_DATA[year], cc='U'+String(year).slice(2);
-  const con=Object.assign({districter:'legislature', fundLaw:'private', method:'FPTP', threshold:0, term:2, renewHalf:false, senate:'FEDERAL', senTerm:6, senRenew:true, senClasses:3, senPower:1.0,
+  const con=Object.assign({districter:'legislature', localCycle:'midterm', localSys:'FPTP', ratify:'states', senFedBy: year<1913? 'legis' : 'popular', fundLaw:'private', method:'FPTP', threshold:0, term:2, renewHalf:false, senate:'FEDERAL', senTerm:6, senRenew:true, senClasses:3, senPower:1.0,
     majority:0.5, presTerm:4, presLimit: year<1951? 0 : 2, womenVote: year>=1920, presOffset:0, presRunoff:false, ecOn:true, ecMode:'wta', ecMin:3, senFedMode:'equal',
     nomination:'member', primaryLaw: year>=1972? 'closed' : 'none', voteAge: year<1971? 21 : 18, senSeats:D.units.filter(u=>u[0]!=='워싱턴 D.C.').length*2}, o.con||{});
   const share=Object.values(D.black).reduce((a,v,i)=>a+v*D.units[i][2],0)/D.units.reduce((a,u)=>a+u[2],0);
@@ -5848,7 +5856,7 @@ const US_CCS=[];
 
 US_CCS.push(USH(1860, {label:'🇺🇸 미국 1860 분열의 해', title:'분열의 해', era:'modern', regime:'FLAWED', media:40, fair:0.5, icon:'🪓',
   traits:Object.assign({'*':{urban:0.25, wealth:0.8, ind:'farm'}, '뉴욕':{urban:0.5, wealth:1.2, ind:'port'}, '매사추세츠':{urban:0.6, wealth:1.2, ind:'tech'}, '펜실베이니아':{urban:0.35, wealth:1.0, ind:'mine'}}, _usSouthT(0.08, 0.7)),
-  con:{lowerSeats:237, ecSize:303, apportUnfree:0.6},   // 5분의 3 조항: 노예를 5분의 3명으로 세어 남부에 의석을 더 준다
+  con:{lowerSeats:237, ecSize:303, apportUnfree:0.6, ecLegis:['사우스캐롤라이나']},   // 사우스캐롤라이나는 1860년에도 주의회가 선거인을 골랐다   // 5분의 3 조항: 노예를 5분의 3명으로 세어 남부에 의석을 더 준다
   eraX:{economy:30, growth:3, unemp:4, infl:1, gini:0.5, polz:90, stability:25, corruption:50, urban:20, media:40, dem:40, mil:20, regionalism:0.9, tax:0.05, welfare:0.01, debt:0.05, trust:0.3, tribalism:0.7, radical:0.6, polInterest:0.75},
   minority:{host:1.0},
   estate:{mode:'serf', minority:true, names:['성직자','농장주','시민','자유민','노예'], modeLabel:'노예제', share:{'*':0, '사우스캐롤라이나':0.572, '미시시피':0.552, '루이지애나':0.469, '앨라배마':0.451, '플로리다':0.44, '조지아':0.437, '노스캐롤라이나':0.334, '버지니아':0.307, '텍사스':0.302, '아칸소':0.255, '테네시':0.248, '켄터키':0.195, '메릴랜드':0.127, '미주리':0.097, '델라웨어':0.016}},
@@ -6817,8 +6825,12 @@ class Sim {
     let kind='etc';
     if(kindOverride) kind=kindOverride;
     else for(const [k,re] of Sim.NEWS_KINDS) if(re.test(text)){ kind=k; break; }
-    const pids=[];
-    for(const p of this.parties){ if(p.name && p.name.length>=2 && text.includes(p.name) && pids.length<4) pids.push(p.id); }
+    // 언급된 정당 — 긴 이름부터 찾고 찾은 자리를 지운다. '열린민주당'을 찾았으면 그 안의 '민주당'은 다시 잡지 않는다(30차)
+    const pids=[]; let rest=text;
+    for(const p of this.parties.filter(p=>p.name && p.name.length>=2).sort((a,b)=>b.name.length-a.name.length)){
+      if(pids.length>=4) break; if(!rest.includes(p.name)) continue;
+      pids.push([rest.indexOf(p.name), p.id]); rest=rest.split(p.name).join('\u0001'.repeat(p.name.length)); }
+    pids.sort((a,b)=>a[0]-b[0]); for(let k=0;k<pids.length;k++) pids[k]=pids[k][1];   // 본문에 나온 순서대로
     return {y:this.year(), m:this.month(), sev, cls, html, text, kind, pids};
   }
   pushNews(sev,cls,html,kind){
@@ -6910,9 +6922,14 @@ class Sim {
     {fn:'stepXeno', flag:'xenoOn', save:['xeno','_xenoInfo','_xenoReg']},
     {fn:'stepPlural', save:['_rigHist']},
     {fn:'stepSuffrage', save:['female','_wsP','_yvP','_y16']},
-    {fn:'stepSecedeCrisis', flag:'secedeOn', save:['_sec','_secAny']},
+    {fn:'stepSecedeCrisis', flag:'secedeOn', save:['_sec','_secAny','_secSeatCut']},
+    {fn:'stepRecon', save:['_recon']},
+    {fn:'stepSplitStates', save:['_splits']},
     {fn:'stepGroupCh', save:['groupChamber']},
-    {fn:'stepMergeCycle', flag:'mergeCycleOn', save:['legacyP','_legacy','_gmLast','_gmMinorSince']},
+    {fn:'stepMergeCycle', flag:'mergeCycleOn', save:['legacyP','_legacy','_gmLast','_gmMinorSince','_govLost','_gcPrev']},
+    {fn:'stepCoopt', flag:'cooptOn', save:['_coopt']},
+    {fn:'stepPrimaryReform', save:['_prP']},
+    {fn:'stepReunion', save:['_pwDone']},
     {fn:'_sysShock'},
     {fn:'_sysSatellites', every:1},
     {fn:'_sysFactionOrg', every:12}, {fn:'stepDerived'}, {fn:'stepReferendum'},
@@ -7119,12 +7136,18 @@ class Sim {
     if(this.monarch && this.monarch.pid===from) this.monarch.pid=to;
     if(this.govCoalition){ this.govCoalition=this.govCoalition.map(x=>x===from? to : x).filter((x,k,a)=>a.indexOf(x)===k); }
     const P=this._presPact; if(P){ if(P.pres===from) P.pres=to; if(P.partner===from) P.partner=to; if(P.pres===P.partner) this._presPact=null; }
+    // 주지사와 주의회 의석도 새 당으로(30차)
+    const np=this.parties.find(q=>q.id===to);
+    if(this.governors) for(const g of this.governors){ if(!g) continue; if(g.partyID===from){ g.partyID=to; if(np){ g.pname=np.name; g.color=np.color; } } if(g.coalition) g.coalition=g.coalition.map(x=>x===from? to : x).filter((x,k,a)=>a.indexOf(x)===k); }
+    if(this.localAssemblies) for(const a of this.localAssemblies){ if(!a || !a.seats || !a.seats.has(from)) continue; const v=a.seats.get(from); a.seats.delete(from); a.seats.set(to,(a.seats.get(to)||0)+v); }
   }
   _normPartyName(nm){
     if(!nm) return '무명당';
     let s=String(nm).replace(/[·・･]/g,'').replace(/\s+/g,'');   // C: 가운뎃점·공백 제거
     // D: 접두어 중복 방지 (정통신사회… 같은 중첩 차단)
-    s=s.replace(/^(정통|신|재건|새|청년|민주|통합|연합)+(?=(정통|신|재건|새|청년|민주|통합|연합))/,'');
+    //    낱말 단위로 본다(30차): 예전 식은 '민주통합당'의 민주를 접두어로 읽어 '통합당'으로, '신민주당'을 '민주당'으로 만들었다.
+    //    분당 접두어(정통, 신, 재건, 새, 청년)가 낱말로 두 번 넘게 겹칠 때만 앞의 것을 지운다
+    { const T=Sim._segName(s), P=['정통','신','재건','새','청년']; while(T.length>2 && P.includes(T[0]) && P.includes(T[1])) T.shift(); s=T.join(''); }
     // D-2: 어간 내부의 겹말 제거 — "애국국민국민회의" → "애국국민회의"
     //      2~3글자 단위가 연달아 반복되면 하나로 줄인다. 여러 번 겹칠 수 있어 반복 적용.
     for(let pass=0; pass<4; pass++){
@@ -7281,7 +7304,10 @@ class Sim {
       // 리더: 이전 계파에서 계승, 없으면 신규 추대
       if(!f.leader){
         const prevF=prev.find(pf=>pf.fid===f.fid && pf.leader);
-        f.leader = prevF? prevF.leader : this._makeLeader(f, p);
+        // 인재 사다리(30차) — 새 계파 지도자는 그 당 주지사 가운데 가장 크게 이긴 사람이 먼저다(주지사에서 대권으로)
+        const taken=new Set(facs.map(x=>x.leader).filter(Boolean));
+        const gv= !prevF && this.governors? this.governors.filter(g=>g && g.partyID===p.id && g.leader && !g.leader.dead && !g.leader.retired && !taken.has(g.leader)).sort((a,b)=>(b.margin||0)-(a.margin||0))[0] : null;
+        f.leader = prevF? prevF.leader : gv? gv.leader : this._makeLeader(f, p);
       }
     }
     p.factions=facs;
@@ -7398,6 +7424,8 @@ class Sim {
       this.party[i]=np.id; this.loyalty[i]=clamp(this.loyalty[i]*0.8+0.1);
       if(this.pidParty && this.pidParty[i]===p.id){ this.pidParty[i]=np.id; this.pid[i]=(this.pid[i]||0.3)*0.7; }
       moved++; }
+    np._parentId=p.id;   // 재결합(10-reunion.js)
+    if(moved>=cand.length*0.15) p._splitY=this.year();   // 크게 갈라진 쪽은 간판을 바꾸기 쉽다(10-merge2.js 개명)
     let va=0; for(let i=0;i<N;i++) if(this.age[i]>=18) va++;
     np.support=moved/Math.max(1,va); p.support=Math.max(0,(p.support||0)-np.support);
     np.valence=0.3;          // 창당 추진력 — 언론의 주목. 해마다 풀린다
@@ -7409,7 +7437,7 @@ class Sim {
     const cent=fac.cent.map(x=>x*1.15+gauss(0,0.15));
     let nm=this.nameParty(cent, clamp(fac.rad+0.1), {origin:'split', parent:p.name, leader: rebelLeader? String(rebelLeader.name).split(' ').pop() : null}).name;
     // 계보감: 급진 이탈이면 원조 당명에 '정통/신/재건' 접두, 온건 이탈이면 그대로 새 이름
-    if(fac.type==='rad' && rnd()<0.4) nm = pick(['정통','신','재건'])+p.name.replace(/^(정통|신|재건)/,'');
+    if(fac.type==='rad' && rnd()<0.4){ const T=Sim._segName(p.name); if(T.length>2 && ['정통','신','재건'].includes(T[0])) T.shift(); nm = pick(['정통','신','재건'])+T.join(''); }
     nm = this._finishName(nm);
     const LG=this._legacyName? this._legacyName(p, fac) : null; if(LG) nm=LG.name;   // 옛 당 계파는 옛 이름으로 돌아간다(10-merge2.js)
     const np={ id:this.nextPartyId++, name:nm, slogan:`${p.name}을(를) 떠나 새 길로`,
@@ -7667,11 +7695,14 @@ class Sim {
     const sums=this.parties.map(()=>({v:new Float64Array(6),n:0,rad:0,pool:[]}));
     const tmp=new Float64Array(6);
     const zbuf=[];  // 표본별 zvec 캐시(활동가 상위 재계산용)
+    // 예비선거(30차) — 후보를 당원과 지지자가 뽑으면 활동가가 노선을 더 세게 끈다(폐쇄형 1.7배, 개방형 1.35배, 상위 2인 1.15배).
+    //   1972년 뒤 미국 민주당이 왼쪽으로, 공화당이 오른쪽으로 간 길(맥거번-프레이저 개혁)
+    const PL=this.con.primaryLaw||'none', PF= PL==='closed'? 1.7 : PL==='open'? 1.35 : PL==='top2'? 1.15 : 1;
     for(let i=0;i<N;i+=2){ const pid=this.party[i]; if(pid<0) continue;
       const pi=this.parties.findIndex(p=>p.id===pid); if(pi<0) continue;
       this.zvec(i,tmp); const s=sums[pi];
       for(let k=0;k<6;k++)s.v[k]+=tmp[k]; s.n++; s.rad+=this.radical[i];
-      const commit = this.loyalty[i]*0.9 + (this.partyID?this.partyID[i]*0.9:0) + this.polInterest[i]*0.6 + this.radical[i]*0.7;
+      const commit = this.loyalty[i]*0.9 + (this.partyID?this.partyID[i]*0.9:0) + this.polInterest[i]*0.6 + this.radical[i]*0.7 + (PF-1)*0.8*Math.abs(this.lr(tmp));   // 예비선거가 있으면 이념이 뚜렷한 사람이 더 나선다
       s.pool.push({commit, z:Float64Array.from(tmp)});
     }
     for(const s of sums){
@@ -7695,7 +7726,7 @@ class Sim {
         // 활동가 가중: 일반 지지자 평균과 핵심 당원 평균을 혼합 (May의 법칙 — 당원이 지도부를 바깥으로 당긴다)
         const CA = p.ca||0;   // 포괄성 — 연속값
         // 포괄정당은 당원·활동가의 당김이 약하다
-        const aw = (s.an>=12)? (this.activistPull??0.3)*(1-0.6*CA) : 0;
+        const aw = (s.an>=12)? Math.min(0.6,(this.activistPull??0.3)*(1-0.6*CA)*PF) : 0;
         if(s.an>=12){ if(!p.actCent)p.actCent=new Float64Array(6); for(let k=0;k<6;k++)p.actCent[k]=s.av[k]/s.an; }
         for(let k=0;k<6;k++){
           const genM=s.v[k]/s.n;
@@ -7808,12 +7839,7 @@ class Sim {
     if(this.pinnedCitizen>=0 && this.tick%6===0) this._logPinned();
     if(this.alliances.length) this._stepJointConvergence();
     if(this.blocsOn && this.tick%12===0) this._stepBlocs();
-    if(this.localGovOn){ this.stepFederalism();
-      if(this.tick-this.lastLocalElec>=this.governorInterval()) this._runGovernorElections(); }
-    if(this.localGovOn && this.tick-(this.lastAssemElec||0)>=this.governorInterval()) {
-      // 주지사 선거 후 절반 시점에 지방의회 선거 (엇갈림)
-      if(this.tick-this.lastLocalElec>=Math.floor(this.governorInterval()/2)) this._runLocalAssemblies();
-    }
+    if(this.localGovOn) this._stepLocalSchedule();   // 지방선거 일정(30차, 10-statelegis.js)
   }
 
   // ════════ 블록(bloc): 정당들이 좌우 축으로 항구적 진영을 이룸 ════════
@@ -9385,10 +9411,8 @@ class Sim {
     for(let i=0;i<N;i++){ if(this.age[i]<18)continue; adults++; if(this.party[i]===pid) members++; }
     // 지방 권력
     let govs=0, localSeats=0;
-    if(this.governors) for(const g of this.governors) if(g && g.pid===pid) govs++;
-    if(this.localAssemblies) for(const a of this.localAssemblies){
-      const e=(a.seatsBy||[]).find(x=>x.pid===pid); if(e) localSeats+=e.seats||0;
-    }
+    if(this.governors) for(const g of this.governors) if(g && g.partyID===pid) govs++;   // 30차: 예전엔 없는 필드(g.pid, a.seatsBy)를 읽어 늘 0이었다
+    if(this.localAssemblies) for(const a of this.localAssemblies){ if(!a || !a.seats) continue; localSeats+=a.seats.get(pid)||0; }
     // 상원
     let senSeats=0;
     if(this.senate) for(const sm of this.senate) if(sm.pid===pid) senSeats++;
@@ -9553,7 +9577,7 @@ class Sim {
       if(rnd()>0.05) continue;
       const old=p.name;
       // 온건한 형식어로 바꾼다
-      const stem=old.replace(/(전선|동맹|운동|투쟁동맹|당|연합|통합당|연대|회의|연맹|자치연합|집회|계|신당|지부)$/,'');
+      const stem=Sim._stripPartySuffix(old);   // 낱말 경계에서만(30차: 조국혁신당 → 조국혁신)
       if(!stem) continue;
       const soft=pick(['연합','당','연대','국민회의']);
       const nn=this._normPartyName(stem+soft);
@@ -10351,7 +10375,10 @@ class Sim {
     if(parent<0 || this.party[parent]<0) return;
     // 부모의 일체감이 강할수록 전승 확률이 높다
     const strength=this.pid[parent]||0;
-    if(rnd() < 0.25 + strength*0.55){
+    // 집단 정체성과 부딪히는 당은 덜 물려준다(29차) — 1960~80년대 남부 백인 자녀가 부모의 민주당을 물려받지 않은 것. 다수 시민만, 정서가 켜진 판에서
+    const PP=this._xenoOn && this._xenoOn() && !this.minority[child]? this.parties.find(q=>q.id===this.party[parent]) : null;
+    const cf= PP? clamp(1-this._xenoConflict(parent, PP),0.25,1) : 1;
+    if(rnd() < (0.25 + strength*0.55)*cf){
       const pp=this.party[parent], WB=this._wingBrand;
       this.pidParty[child]= (WB && WB.has(pp))? WB.get(pp) : pp;   // 분열 출마 중이면 간판으로
       this.pid[child]=clamp(strength*0.55 + rnd()*0.2);   // 물려받되 더 약하게 시작
@@ -10362,14 +10389,16 @@ class Sim {
   stepPartyID(){
     if(!this.pidOn) return;
     if(this.tick%3!==0) return;
-    const S=this.S, WB=(this._wingBrand && this._wingBrand.size)? this._wingBrand : null;
+    const S=this.S, WB=(this._wingBrand && this._wingBrand.size)? this._wingBrand : null, XC=this._xenoOn && this._xenoOn();
     for(let i=0;i<N;i+=1){
       const p=this.party[i];
       if(p<0){ this.pid[i]=clamp((this.pid[i]||0)*0.995); continue; }
       if(this.pidParty[i]===p || (WB && WB.get(p)===this.pidParty[i])){   // 같은 간판의 다른 날개를 찍어도 일체감은 그대로
         // 같은 정당 계속 지지 → 일체감 강화 (나이가 들수록 더 굳는다)
         const ageF = clamp((this.age[i]-18)/45, 0, 1);
-        this.pid[i]=clamp((this.pid[i]||0) + 0.0075*(0.5+ageF));
+        // 교차 압력 — 내 당이 내 집단 정서와 부딪히는 당이 되어 가면 일체감이 굳지 않고 깎인다(29차, 남부 백인의 민주당)
+        const cx= XC? this._xenoConflict(i, this.parties.find(q=>q.id===p)) : 0;
+        this.pid[i]=clamp((this.pid[i]||0) + (cx>0.3? -0.006*Math.min(1,(cx-0.3)/0.5) : 0.0075*(0.5+ageF)));
       } else {
         // 다른 정당으로 옮김 → 기존 일체감이 깎이고, 충분히 약해지면 새 정당으로 이전
         // 청년기(26세 전)엔 쉽게 바뀌고, 나이 들수록 옛 일체감을 붙든다(크로스닉-앨윈).
@@ -11870,6 +11899,10 @@ class Sim {
     if(M.stage==='vote'){
       // 실험 모드에서는 정치적 저항을 낮춘다. 절차는 그대로 밟되 더 자주 통과한다.
       const need=(this.labMode? 0.42 : (this.rigidity==='flex')? 0.5 : (this.amendSuper||2/3));
+      const RT= M.support>=need && this._ratifyStates? this._ratifyStates(M) : {ok:true};
+      if(M.support>=need && !RT.ok){
+        this.pushNews(3,'sev2',`<b>개헌 비준 실패</b>. 의회는 넘었지만 주의회 ${RT.all}곳 가운데 ${RT.yes}곳만 비준했다(4분의 3 필요)`);
+        this.chron(`개헌 주 비준 실패(${RT.yes}/${RT.all})`); this._endMoment('부결'); return; }
       if(M.support>=need){
         // 통과 — 모든 조항을 적용한다
         const bank=this._amendAgenda;
@@ -16953,7 +16986,7 @@ class Sim {
       if(M==='MMP'||M==='PARALLEL') pv = clamp(C.districtRatio??0.5,0,1)*0.7;
     }
     const NOM={top:-0.15, member:0.05, open:0.15};
-    const LAW={closed:0.10, open:0.20, top2:0.25};
+    const LAW={closed:0.18, open:0.25, top2:0.3};   // 30차: 예비선거는 의원을 당 지도부가 아니라 지역 예비선거 유권자에게 묶는다(케리와 슈가트) — 당 지도부 공천(member 0.05)보다 확실히 크게
     pv += (C.primaryLaw && C.primaryLaw!=='none')? LAW[C.primaryLaw]||0 : NOM[C.nomination||'top']||0;
     return clamp(pv, 0, 1);
   }
@@ -17408,21 +17441,308 @@ class Sim {
     return n;
   }
   // 쇄신 개명 — 제도화가 낮은 체계에서 야당으로 밀린 큰 당
+  // 쇄신 개명(27차, 30차 확대). 제도화가 낮은 체계일수록, 그리고 계기가 있을수록 간판을 바꾼다.
+  //   계기: 큰 야당(예전 그대로), 정권을 잃은 당(2년 안, ×3: 2017 새누리당 → 자유한국당), 대표의 추문(×2), 크게 갈라지고 남은 쪽(2년 안, ×2.5: 2016 새정치민주연합 → 더불어민주당),
+  //   지지가 25% 밑으로 떨어진 여당(×1, 2012 한나라당 → 새누리당). 체계 전체 제도화가 낮으면 그만큼 더(합당 배율과 같은 식).
+  //   새 이름은 한글 이름이면 절반쯤 옛 이름의 핵심 낱말 하나를 이어 받는다(새정치민주연합 → 더불어민주당의 '민주').
   _rebrand(){
-    const gc=new Set(this.govCoalition||[]);
+    const gc=new Set(this.govCoalition||[]), Y=this.year(), sys=this._instMul(this.partyInst??0.5);
+    const lost=this._govLost||(this._govLost={}); for(const id of (this._gcPrev||[])) if(!gc.has(id)) lost[id]=Y; this._gcPrev=[...gc];
     for(const p of this.parties){
-      if(p.id<0 || gc.has(p.id) || (p.support||0)<0.12 || p.personal || p.minorityParty) continue;
-      const inst=p.inst??0.4; if(inst>=0.55) continue;
-      if(this.year()-(p._renamedY??p.founded??0)<4) continue;
-      if(rnd()>=0.05*Math.pow(this._instMul(inst),1.5)) continue;
+      if(p.id<0 || (p.support||0)<0.08 || p.personal || p.minorityParty) continue;
+      const inst=p.inst??0.4; if(inst>=0.6) continue;
+      if(Y-(p._renamedY??p.founded??0)<4) continue;
+      const inGov=gc.has(p.id);
+      let k=0;
+      if(!inGov && (p.support||0)>=0.12) k+=1;
+      if(lost[p.id]!=null && Y-lost[p.id]<=2) k+=3;
+      if(p.leader && p.leader.scandalArc) k+=2;
+      if(p._splitY!=null && Y-p._splitY<=2) k+=2.5;
+      if(inGov && (p.support||0)<0.25) k+=1;
+      if(!k) continue;
+      if(rnd()>=0.08*k*Math.pow(this._instMul(inst),1.5)*clamp(sys,0.3,2)) continue;
       const taken=new Set(this.parties.map(q=>q.name)); let nm=null;
-      for(let k=0;k<6 && !nm;k++){ const c=this.nameParty(p.cent, p.rad??0.3, {origin:'new'}).name; if(c && !taken.has(c)) nm=c; }
+      const KR=((this.nameStyle||this._nameStyleInit())||{}).kr||0;   // 한국식 이름 틀은 한국식 이름이 많은 판에서만
+      const core=/^[가-힣]+$/.test(p.name) && rnd()<KR? Sim._segName(p.name).filter(t=>t.length>=2 && Sim.NAME_LEX.has(t) && !['더불어','새로운','정통','재건','연합','연대','회의'].includes(t)) : [];
+      if(core.length && rnd()<0.75){ const c=pick(core);
+        for(const f of [x=>'더불어'+x+'당', x=>'새'+x+'당', x=>x+'의힘', x=>'미래'+x+'당', x=>x+'연합', x=>'열린'+x+'당', x=>'바른'+x+'당', x=>x+'개혁당', x=>'새로운'+x]){ const c2=this._normPartyName(f(c)); if(c2 && !taken.has(c2) && c2!==p.name && rnd()<0.4){ nm=c2; break; } } }
+      for(let t=0;t<6 && !nm;t++){ const c=this.nameParty(p.cent, p.rad??0.3, {origin:'new'}).name; if(c && !taken.has(c)) nm=c; }
       if(!nm) continue; const old=p.name;
-      this.renameParty(p.id, nm); p._renamedY=this.year();
-      this.chron(`쇄신 개명: ${old} → ${p.name}`);
+      this.renameParty(p.id, nm); p._renamedY=Y;
+      const why= lost[p.id]!=null && Y-lost[p.id]<=2? '정권을 잃고' : p._splitY!=null && Y-p._splitY<=2? '갈라선 뒤' : p.leader && p.leader.scandalArc? '추문 뒤' : inGov? '지지가 떨어지자' : '';
+      this.chron(`쇄신 개명: ${old} → ${p.name}${why? `(${why})` : ''}`);
+      this.pushNews(2,'norm',`<b>${old}</b>, 당명을 <b>${p.name}</b>${this._josa(p.name,'으로','로')} 바꾼다${why? `. ${why} 새 간판` : ''}`);
       if(this._sagaEvent) this._sagaEvent(p,'rename',`${old}에서 ${p.name}으로 개명`);
       break;   // 한 해에 하나
     }
+  }
+  // ════════ 포섭 — 큰 당이 제3당의 의제와 표를 가져간다 ════════
+  // 다수제에서 제3당은 오래 못 간다. 의석이 없어서만이 아니다. 큰 당이 그 당의 의제를 가져가 표를 데려온다.
+  //   1896 민주당이 인민당의 은화 자유주조를 가져갔고(브라이언), 1990년대 두 당이 페로의 재정 적자를 가져갔고,
+  //   1968 월리스의 남부 표를 닉슨의 '남부 전략'이 가져갔다. 제3당은 한 세대 안에 이름만 남았다.
+  // 해마다(다수제, 자유·결함 민주주의) 지지 2% 이상이면서 의석이 5%에 못 미치는 당마다:
+  //   ① 지지자의 무게중심(성향, 정서)에 가장 가까운 큰 당(18% 이상)을 찾는다. 정서가 켜진 판이면 정서 차이와 소수 집단 몫도 거리에 넣는다.
+  //   ② 그 큰 당이 그쪽으로 다가간다 — 제3당 표가 클수록(10%면 해마다 남은 거리의 5%). 아직 우리 당이 아닌 사람들 쪽으로 가는 것이라
+  //      지지자를 따라가는 끌림(10-parties.js)과 다르다. 대통령제면 더 세다(선거인단은 한 표도 버릴 수 없다).
+  //   ③ 제3당 지지자 일부가 그 큰 당으로 옮긴다(해마다 6~20%, 당 일체감이 강하면 덜).
+  // 비례제는 건드리지 않는다. 거기선 제3당이 의석으로 산다.
+  stepCoopt(){
+    if(this.cooptOn===false || this.partyLock || this.tick%12!==6) return;
+    if(!['LIBDEM','FLAWED'].includes(this.regime)) return;
+    const S=this.readSystem? this.readSystem() : null; if(!S) return;
+    const prop= S.tier.mode==='proportional' || (S.tier.mode==='mixed' && ((S.tier.districtShare??0.6)<0.45 || S.tier.mixLink==='mmp' || S.tier.mixLink==='partial'));   // 연동형은 결과가 비례다
+    if(prop) return;
+    const pres= this.govForm==='PRES' || this.govForm==='SEMI';
+    const big=this.parties.filter(p=>p.id>=0 && !p.presVehicle && !p.minorityParty && (p.support||0)>=0.18);
+    if(!big.length) return;
+    const R=this.rs('coopt'), T=Math.max(1,this.totalSeats||1), XN=this._xenoOn && this._xenoOn(), v=new Float64Array(6);
+    let adults=0; for(let i=0;i<N;i++) if(this.age[i]>=18) adults++;
+    const CO=this._coopt||(this._coopt={});
+    for(const q of this.parties.filter(p=>p.id>=0 && !p.presVehicle && !p.satellite && !p.minorityParty && !big.includes(p) && (p.support||0)>=0.02)){
+      if((q.seats||0)/T>=0.05) continue;   // 의석으로 버티는 당(영국 자유민주당)
+      if(this.president && this.president.pid===q.id) continue;
+      const c=new Float64Array(6); let n=0, xs=0, xn=0;
+      for(let i=0;i<N;i++){ if(this.party[i]!==q.id || this.age[i]<18) continue; this.zvec(i,v); for(let k=0;k<6;k++) c[k]+=v[k]; n++;
+        if(XN && !this.minority[i]){ xs+=this.xeno[i]; xn++; } }
+      if(n<8) continue; for(let k=0;k<6;k++) c[k]/=n; const qx= xn? xs/xn : 0;
+      let M=null, bd=1e9;
+      for(const b of big){ let d=this.partyDist(c,b);
+        if(XN && xn) d+= 1.6*qx*(b._minImg||0) + (b._xImgOk? 1.4*Math.max(0, Math.abs(qx-(b._xenoImg||0))-0.15) : 0);
+        if(d<bd){ bd=d; M=b; } }
+      if(!M || bd>1.6) continue;
+      const prize=clamp((q.support||0)/0.1,0,1.5), step=0.05*prize*(pres? 1 : 0.7);
+      for(let k=0;k<6;k++) M.cent[k]+=(c[k]-M.cent[k])*step;
+      const f=clamp(0.06+0.10*prize,0,0.2); let moved=0;
+      for(let i=0;i<N;i++){ if(this.party[i]!==q.id) continue;
+        if(!this._canChoose(M, this.region[i])) continue;   // 그 지역에 후보가 없는 당(활동 지역 정당)으로는 못 간다
+        if(R.rnd()<f*(1-0.5*((this.partyID? this.partyID[i] : 0)||0))){ this.party[i]=M.id; if(this.loyalty) this.loyalty[i]=0.35; moved++; } }
+      if(!moved) continue;
+      q.support=Math.max(0,(q.support||0)-moved/Math.max(1,adults)); M.support=(M.support||0)+moved/Math.max(1,adults);
+      const key=q.id+':'+M.id;
+      if(!CO[key] || this.year()-CO[key]>=8){ CO[key]=this.year();
+        this.pushNews(2,'norm',`<b>${M.name}</b>${this._tcJ? this._tcJ(M.name,'이','가') : '이'} <b>${q.name}</b>의 의제를 가져간다. ${q.name} 지지자 ${(moved/Math.max(1,adults)*100).toFixed(1)}%p가 옮겨 온다. 다수제에서 제3당의 표는 오래 머물지 않는다`);
+        this.chron(`${M.name}, ${q.name}의 의제와 표를 가져가다`); }
+    }
+  }
+  // 예비선거 개혁(30차) — 대통령제에서 후보를 당 지도부가 고르던 나라는 압력이 쌓이면 예비선거를 법으로 연다.
+  //   압력: 교육 수준, 정치 관심, 활동가와 당 노선의 거리(지도부가 활동가 뜻과 다른 후보를 밀 때 — 1968 시카고 전당대회), 시대(1960년 뒤).
+  stepPrimaryReform(){
+    if(this.primaryReformOn===false || this.tick%12!==3 || !(this.govForm==='PRES' || this.govForm==='SEMI') || !['LIBDEM','FLAWED'].includes(this.regime)) return;
+    const C=this.con; if(C.primaryLaw && C.primaryLaw!=='none') return;
+    let e=0, pi=0, n=0; for(let i=0;i<N;i+=5){ if(this.age[i]<18) continue; e+=this.education[i]||0; pi+=this.polInterest[i]||0; n++; } e/=Math.max(1,n); pi/=Math.max(1,n);
+    let gap=0, g=0; for(const p of this.parties){ if(p.id<0 || (p.support||0)<0.15 || !p.actCent) continue; gap+=this.partyDist(p.actCent,p); g++; } gap= g? gap/g : 0;
+    const Y=this.calYear? this.calYear() : 2000;
+    this._prP=(this._prP||0) + 0.03*e + 0.02*pi + 0.08*clamp(gap/0.5,0,1) + (Y>=1960? 0.025 : 0);
+    if(this._prP>1 && rnd()<0.3){ C.primaryLaw='closed'; this._prP=0;
+      this.pushNews(3,'sev2','<b>예비선거 개혁</b>. 이제 당 지도부가 아니라 당원과 지지자가 후보를 뽑는다. 활동가의 목소리가 커진다');
+      this.chron('예비선거 개혁: 폐쇄형 예비선거'); if(this._markConChange) this._markConChange(); }
+  }
+  // ════════ 주의회 리워크(30차) ════════
+  // 예전 주의회는 모든 주가 비례로 의석을 나눴고, 하는 일은 조례 표결뿐이었다. 이제:
+  //   ① 선거제도: 나라 선거제를 따르거나(con.localSys='nation', 기본) 주마다 소선거구(FPTP), 비례(PR), 연동형(MMP).
+  //      소선거구면 주 안의 유권자를 동네(사회경제적 위치)순으로 묶어 선거구를 만들고, 쏠림을 1.6배로 늘린다(29차 선거구 장치와 같은 생각).
+  //      한쪽으로 기운 주에선 한 당이 의석을 쓸어 담는다(솔리드 사우스, 바이에른).
+  //   ② 주 정부: 대통령제 나라는 주지사를 따로 뽑고, 의원내각제 나라(또는 con.localExec='parl')는 주의회가 주 정부를 세운다(독일 주 총리).
+  //      주지사의 당이 주의회 과반이면 '트라이펙타'(주 권력을 다 쥔 당).
+  //   ③ 주의회가 하는 일: 상원 간선(con.senFedBy='legis', 1913년 전 미국 / 'gov', 독일 연방참의원), 선거구 획정(트라이펙타만 자기 지도),
+  //      대통령 선거인(con.ecLegis, 1860 사우스캐롤라이나), 개헌 비준(con.ratify='states', 4분의 3), 투표 규칙(짐 크로는 주 법이었다).
+  //   ④ 선거 주기(con.localCycle): 'offset'(기본, 예전 그대로), 'concurrent'(총선과 같은 날 — 위 선거 바람이 내려온다),
+  //      'midterm'(두 총선 사이 — 중간평가, 투표율이 낮다), 'staggered'(주마다 다른 해 — 독일 주 선거).
+  //      총선과 따로 치르면 투표율이 낮고, 정치 관심이 높은 사람과 노년층의 비중이 커진다.
+  //   ⑤ 일당 주: 한 당이 주의회 3분의 2를 두 번 넘게 쥐면 진짜 승부는 그 당 경선이다. 주지사는 당 안 계파 경쟁으로 정해진다.
+  //   ⑥ 지방 교두보: 전국 지방의석 4% 이상인 당은 전국에서도 '찍어도 되는 당'으로 본다(1979 브레멘의 녹색당, 1983 연방의회).
+  //      주지사는 계파 지도자로, 그래서 대선 후보로 올라간다.
+  _localSys(){
+    const m=this.con.localSys||'nation'; if(m!=='nation') return m;
+    const S=this.readSystem? this.readSystem() : null; if(!S) return 'PR';
+    if(S.tier.mode==='proportional') return 'PR';
+    if(S.tier.mode==='mixed') return (S.tier.mixLink==='mmp' || S.tier.mixLink==='partial')? 'MMP' : 'FPTP';
+    return 'FPTP';
+  }
+  _localExecParl(){ const m=this.con.localExec; if(m) return m==='parl'; return !(this.govForm==='PRES' || this.govForm==='SEMI'); }
+  // 총선과 따로 치르는 지방선거의 투표 가중 — 관심과 나이(난수 없이)
+  _localTurnW(i){ if(this._locConcurrent) return 1; const a=this.age[i];
+    return clamp(0.35 + 0.55*(this.polInterest[i]||0.5) + (a>=55? 0.15 : a<30? -0.15 : 0), 0.15, 1); }
+  // 소선거구 — 주 안의 표(정당별 가중, 동네 순)를 seatsN개 선거구로 나눠 1위가 가져간다
+  _localFPTP(L, seatsN){
+    const m=new Map(); if(!L.length) return m;
+    L.sort((a,b)=>a.k-b.k); const reg=new Map(); let RT=0; for(const x of L){ reg.set(x.pid,(reg.get(x.pid)||0)+x.v); RT+=x.v; }
+    const per=L.length/seatsN, SK=this.tune.distSortK??1.6;
+    for(let d=0; d<seatsN; d++){
+      const a=Math.floor(d*per), b=Math.max(a+1, Math.floor((d+1)*per)); const t=new Map(); let n=0;
+      for(let j=a;j<b && j<L.length;j++){ t.set(L[j].pid,(t.get(L[j].pid)||0)+L[j].v); n+=L[j].v; }
+      const w=n/(n+3); let best=-1, bv=-1e9;   // 표본이 작으면 주 평균에 기댄다
+      for(const [id,rv] of reg){ const mr=rv/RT, sh= n? (t.get(id)||0)/n : mr, v=mr+SK*w*(sh-mr)+gauss(0,0.03); if(v>bv){ bv=v; best=id; } }
+      if(best>=0) m.set(best,(m.get(best)||0)+1);
+    }
+    return m;
+  }
+  // 봉쇄조항 — 나라 봉쇄조항을 주에도 쓴다(독일 주 5%)
+  _localThr(arr){ const th=(this.con.threshold||0)/100; if(th<=0) return arr; const tv=arr.reduce((a,x)=>a+x[1],0)||1; const f=arr.filter(x=>x[1]/tv>=th); return f.length? f : arr; }
+  _localPR(arr, seatsN){ const seatMap=new Map(); if(!arr.length) return seatMap;
+    const tv=arr.reduce((a,x)=>a+x[1],0)||1; let used=0; const rema=[];
+    for(const [id,v] of arr){ const q=v/tv*seatsN, fl=Math.floor(q); if(fl>0) seatMap.set(id,fl); used+=fl; rema.push([id,q-fl]); }
+    rema.sort((a,b)=>b[1]-a[1]); for(let k=0; used<seatsN && rema.length; k=(k+1)%rema.length){ const id=rema[k][0]; seatMap.set(id,(seatMap.get(id)||0)+1); used++; }
+    return seatMap; }
+  // 연동형 — 절반은 소선거구, 전체는 득표 비례가 되게 나머지로 채운다(초과의석은 남긴다)
+  _localMMP(L, arr, seatsN){ const half=Math.max(1,Math.round(seatsN/2)), D=this._localFPTP(L, half), P=this._localPR(this._localThr(arr), seatsN), m=new Map();
+    const ids=new Set([...D.keys(), ...P.keys()]); for(const id of ids) m.set(id, Math.max(D.get(id)||0, P.get(id)||0)); return m; }
+  // 주의회 다수(과반 정당, 없으면 null)와 1당
+  _asmMajor(r){ const a=this.localAssemblies && this.localAssemblies[r]; if(!a || !a.seats || !a.seats.size) return null;
+    let T=0, top=null, tv=-1; a.seats.forEach((v,id)=>{ T+=v; if(v>tv){ tv=v; top=id; } }); return {top, share:tv/Math.max(1,T), major: tv>T/2? top : null, T}; }
+  // 트라이펙타 — 주 행정부와 주의회 과반을 같은 당이 쥔다
+  _trifecta(r){ const M=this._asmMajor(r); if(!M || M.major==null) return null; const g=this.governors && this.governors[r];
+    if(!g) return M.major; return g.partyID===M.major? M.major : null; }
+  // 주 정부 구성(의원내각제형) — 1당부터 가까운 당을 더해 과반
+  _formStateGov(r){
+    const a=this.localAssemblies && this.localAssemblies[r]; if(!a || !a.seats.size) return;
+    const T=[...a.seats.values()].reduce((x,y)=>x+y,0), ids=[...a.seats.entries()].filter(([id])=>id>=0 && this.parties.some(p=>p.id===id)).sort((x,y)=>y[1]-x[1]);
+    if(!ids.length) return; const CT0=this.cordonTargets||new Set();
+    const li=ids[0][1]>T/2? 0 : Math.max(0, ids.findIndex(([id])=>!CT0.has(id)));   // 1당이 격리된 당이면(과반이 아닐 때) 다른 당들이 정부를 세운다
+    const lead=this.parties.find(p=>p.id===ids[li][0]); if(!lead) return;
+    const coal=[lead.id]; let s=ids[li][1];
+    // 파트너: 격리된 당은 빼고(방역선), 가까우면서 큰 당부터 — 가장 적은 당으로 과반을 만들려 한다
+    const CT=this.cordonTargets||new Set(), leadCT=CT.has(lead.id);
+    const rest=ids.filter((_,k)=>k!==li).map(([id,v])=>({id,v,p:this.parties.find(q=>q.id===id)})).filter(x=>x.p && (leadCT || !CT.has(x.id)))
+      .sort((x,y)=>(this.partyDist(x.p.cent,lead)-1.5*x.v/T)-(this.partyDist(y.p.cent,lead)-1.5*y.v/T));
+    for(const x of rest){ if(s>T/2) break; coal.push(x.id); s+=x.v; }
+    const old=this.governors && this.governors[r];
+    let leader= old && old.partyID===lead.id && old.leader && !old.leader.dead && !old.leader.retired? old.leader : this._pickGovernor(lead, r);
+    if(leader){ leader.office='gov'; leader.govReg=r; }
+    if(!this.governors) this.governors=new Array(NREG).fill(null);
+    this.governors[r]={region:r, partyID:lead.id, color:lead.color, pname:lead.name, leader, since: old && old.partyID===lead.id? old.since : this.year(), margin:(ids[li][1]-(ids[li===0?1:0]? ids[li===0?1:0][1] : 0))/Math.max(1,T), coalition:coal, parl:true, seatShare:s/Math.max(1,T)};
+  }
+  // 일당 주 — 한 당이 주의회 3분의 2를 연달아 쥐는가
+  _stateDomUpdate(r){ const M=this._asmMajor(r), D=this._stateDom||(this._stateDom=new Array(NREG).fill(null));
+    if(M && M.share>=0.67){ if(D[r] && D[r].pid===M.top) D[r].n++; else D[r]={pid:M.top, n:1, since:this.year()}; } else D[r]=null; }
+  _stateOneParty(r){ const D=this._stateDom; return D && D[r] && D[r].n>=2? D[r].pid : null; }
+  // 일당 주의 주지사 경선 — 그 주 지지자들과 가장 가까운 계파가 이긴다
+  _statePrimary(party, r, old){
+    const F=(party.factions||[]).filter(f=>f.leader && !f.leader.dead && !f.leader.retired); if(F.length<2) return null;
+    const v=new Float64Array(6), c=new Float64Array(6); let n=0;
+    for(let i=0;i<N;i++){ if(this.region[i]!==r || this.party[i]!==party.id || this.age[i]<18) continue; this.zvec(i,v); for(let k=0;k<6;k++) c[k]+=v[k]; n++; }
+    if(n<3) return null; for(let k=0;k<6;k++) c[k]/=n;
+    const inc= old && old.leader && old.partyID===party.id && !old.leader.dead && !old.leader.retired? old.leader : null;
+    const incF= inc? (F.find(f=>f.name===inc.facName || f.leader===inc) || null) : null;
+    let best=null, bd=1e9, incD=1e9; for(const f of F){ let d=0; for(let k=0;k<6;k++){ const x=(f.cent[k]||0)-c[k]; d+=x*x; } d=Math.sqrt(d)+gauss(0,0.12); if(f===incF) incD=d; if(d<bd){ bd=d; best=f; } }
+    if(!best) return null;
+    // 현직은 웬만하면 경선을 넘는다(미국 주지사 현직의 경선 낙선은 드물다) — 도전 계파가 0.3 넘게 가깝고 그중 4분의 1만
+    if(inc && (best===incF || !incF && rnd()<0.85 || incF && (incD-bd<0.3 || rnd()<0.75))){ if(!inc.facName && incF) inc.facName=incF.name; return inc; }
+    // 그 계파의 이 주 사람이 나선다(전국 계파 지도자가 여러 주 주지사를 겸하지 않게)
+    const L=this._makeLeader(best, party); L.homeReg=r; L.party=party.name; L.facName=best.name;
+    if(inc){
+      this.pushNews(2,'norm',`<b>${REGION_NAMES[r]} ${party.name} 경선</b>. ${best.name} 후보 ${L.name}, 현직 ${old.leader.name} 주지사를 꺾었다. 이 주에선 본선보다 경선이 승부다`);
+      this.chron(`${REGION_NAMES[r]} ${party.name} 경선: 현직 주지사 낙선(${best.name})`); }
+    return L;
+  }
+  // 지방 의석 비율(전국 합) — 교두보 판정
+  _localShare(){ if(this._lsT===this.lastAssemElec && this._lsM) return this._lsM;
+    const m=new Map(); let T=0; for(const a of (this.localAssemblies||[])){ if(!a || !a.seats) continue; a.seats.forEach((v,id)=>{ m.set(id,(m.get(id)||0)+v); T+=v; }); }
+    m.forEach((v,id)=>m.set(id, v/Math.max(1,T))); this._lsM=m; this._lsT=this.lastAssemElec; return m; }
+  // 주 비준 — 개헌 찬성 당이 주의회 과반인 주가 4분의 3 이상
+  _ratifyStates(M){
+    if(this.con.ratify!=='states' || !this.localAssemblies || !this.localAssemblies.some(Boolean)) return {ok:true};
+    const pref=new Map(); for(const p of this.parties){ if(p.id<0) continue; let sc=0; for(const it of M.items) sc+=this._itemPref(p, it.key); pref.set(p.id, sc>0.05); }
+    let yes=0, all=0; for(const a of this.localAssemblies){ if(!a || !a.seats || !a.seats.size) continue; all++; let y=0, T=0; a.seats.forEach((v,id)=>{ T+=v; if(pref.get(id)) y+=v; }); if(y>T/2) yes++; }
+    return {ok: all? yes/all>=0.75 : true, yes, all};
+  }
+  // 투표 규칙은 주 법이다 — 주의회를 쥔 당의 정서가 옅으면 벽이 낮다
+  _stateWallF(r){ const M=this._asmMajor(r); if(!M) return 1; const p=this.parties.find(q=>q.id===M.top); if(!p || !p._xImgOk) return 1;
+    return 0.5+0.5*clamp(((p._xenoImg||0)-0.3)/0.25, 0, 1); }   // 법이 없어도 위협과 폭력의 벽은 절반 남는다(재건 뒤 '구원자'들은 법보다 총으로 먼저 의회를 되찾았다)
+  // ── 일정 ──
+  _stepLocalSchedule(){
+    if(!this.localGovOn) return;
+    this.stepFederalism();
+    const mode=this.con.localCycle||'offset', parl=this._localExecParl(), I=this.governorInterval();
+    const runBoth=(only, conc)=>{ this._locConcurrent=!!conc;
+      if(!parl) this._runGovernorElections(only); this._runLocalAssemblies(only); this._locConcurrent=false; };
+    if(mode!=='offset' && (!this.governors || !this.governors.some(Boolean))){ runBoth(null, false); return; }   // 처음엔 한꺼번에
+    if(mode==='concurrent'){ const n=this.elections.length; if(n>(this._locElN||0)){ this._locElN=n; runBoth(null, true); } return; }
+    if(mode==='midterm'){ const T=this.elecInterval||48, mid=this.lastElection+Math.round(T/2);
+      if(this.tick>=mid && this._locMid!==this.lastElection){ this._locMid=this.lastElection; runBoth(null, false); } return; }
+    if(mode==='staggered'){ if(this.tick%12!==0) return; const Y=Math.max(2, Math.round(I/12)), y=Math.floor(this.tick/12);
+      const only=new Set(); for(let r=0;r<NREG;r++) if((y+((r*7)%Y))%Y===0) only.add(r); if(only.size) runBoth(only, false); return; }
+    // offset — 예전 그대로: 주지사는 국정 주기의 4분의 3마다, 주의회는 그 중간
+    if(this.tick-this.lastLocalElec>=I){ this._locConcurrent=false; this._runGovernorElections(); }   // 의원내각제형이면 주의회로 주 정부를 세운다
+    if(this.tick-(this.lastAssemElec||0)>=I && this.tick-this.lastLocalElec>=Math.floor(I/2)) this._runLocalAssemblies();
+  }
+  // ════════ 결선 사이 2주 — 여론전(30차) ════════
+  // 예전엔 1차가 끝나면 탈락 후보 지지자가 가까운 쪽으로 85%씩 옮겨 결선이 곧바로 계산됐다. 실제 2주엔 일이 많다.
+  //   ① 지지 선언: 3% 넘게 얻은 탈락 후보는 가까운 결선 후보를 지지한다. 둘 다 멀면(거리 1.1 넘게) 중립.
+  //      뒤진 결선 후보는 자리(입각)를 걸고 협상한다 — 거리 차이가 0.3 안이면 절반 확률로 그쪽에 선다(1995 프랑스, 1997 김대중-김종필).
+  //      지지층이 따르는 비율 = 0.55 + 0.35 × 그 당 제도화(조직이 탄탄할수록 따른다). 나머지는 가까운 쪽, 둘 다 멀면 기권.
+  //   ② 전선: 결선 후보 하나가 격리 대상이거나 반체제 점수가 높으면 다른 진영이 반대편으로 모인다(2002 프랑스 82%).
+  //   ③ 양자 토론: 매력과 청렴 차이 + 운. 이긴 쪽으로 결선 투표의 최대 3%p.
+  //   ④ 기권: 1차에서 진 쪽 지지자는 둘 다 멀면 더 많이 집에 있다.
+  _runoffCampaign(vr, votes){
+    const A=vr[0], B=vr[1], T=this.cordonOn&&!this.cordonBroken? (this.cordonTargets||new Set()) : new Set();
+    let cast=0; votes.forEach(v=>cast+=v); cast=cast||1;
+    const anti=p=>T.has(p.id) || (this.antiSystemScore? this.antiSystemScore(p) : 0)>=0.6;
+    const front= anti(A)!==anti(B)? (anti(A)? 1 : 0) : -1;   // 모일 쪽(0=A, 1=B), -1이면 없음
+    const W=new Map(), lines=[];
+    const trail= (votes.get(A.id)||0)>=(votes.get(B.id)||0)? 1 : 0;
+    for(const p of this.parties){ if(p.id<0 || p.id===A.id || p.id===B.id) continue; const v=(votes.get(p.id)||0)/cast;
+      const dA=this.partyDist(p.cent,A), dB=this.partyDist(p.cent,B), near= dA<=dB? 0 : 1, far=Math.min(dA,dB)>1.1;
+      let to=near, deal=false;
+      if(front>=0 && !anti(p)) to=front;
+      else if(v>=0.03 && Math.abs(dA-dB)<0.3 && near!==trail && rnd()<0.5){ to=trail; deal=true; }
+      const follow= 0.55+0.35*clamp(p.inst??0.4,0,1), stay=far && front<0? 0.35 : 0.1;   // 기권
+      const w=[0,0];
+      if(v>=0.03 && (!far || front>=0 || deal)){ w[to]+=follow*(1-stay); w[near]+=(1-follow)*(1-stay)*0.85; }
+      else { w[near]+=(1-stay)*0.85; }
+      if(front>=0 && !anti(p)){ w[front]=Math.max(w[front], 0.82); w[1-front]=Math.min(w[1-front], 0.06); }
+      W.set(p.id, w);
+      if(v>=0.03){ const nmTo=(to? B : A).name;
+        if(deal) lines.push(`<b>${p.name}</b>, 입각을 약속받고 ${nmTo} 지지`);
+        else if(front>=0 && !anti(p)) lines.push(`<b>${p.name}</b>, ${(front? B : A).name} 지지(반대편을 막으려)`);
+        else if(far) lines.push(`<b>${p.name}</b>, 지지 후보 없음`);
+        else lines.push(`<b>${p.name}</b>, ${nmTo} 지지`); }
+    }
+    // 양자 토론
+    const LA=A.leader||{}, LB=B.leader||{}, perf=((LA.charisma||0.5)-(LB.charisma||0.5))*0.8+((LA.integrity||0.5)-(LB.integrity||0.5))*0.3+gauss(0,0.25);
+    const deb=clamp(perf,-1,1)*0.03;   // A 쪽으로 옮기는 결선 몫
+    this._roW=W; this._roWv=A.id+':'+B.id;
+    if(lines.length) this.pushNews(3,'norm',`<b>결선 2주</b>. ${lines.slice(0,4).join('. ')}${front>=0? `. ${(front? A : B).name}${this._josa((front? A : B).name,'을','를')} 막자는 전선이 선다` : ''}`);
+    this.pushNews(2,'norm',`<b>결선 토론</b>. ${Math.abs(perf)<0.08? '무승부에 가깝다' : `${(perf>0? A : B).name} 후보 ${(perf>0? LA : LB).name||''} 우세`}`);
+    return {W, deb, front};
+  }
+  // ════════ 갈라진 당의 재결합(30차) ════════
+  // ① 프리셋이 이미 갈라진 채로 준 두 날개 — 이름이 '○○ 민주당'과 '△△ 민주당'처럼 같은 간판에 수식어만 다르면 분열 출마(10-schism.js)로 등록한다.
+  //    1860 북부 민주당과 남부 민주당. 갈라선 쟁점이 식거나 한 날개가 사그라들면 다시 합친다(1868년 민주당은 다시 하나였다).
+  //    다만 프리셋에서 이미 몇 번 따로 치렀다고 보고, 열기는 0.8에서 시작한다.
+  // ② 진짜 분당(10-parties.js) — 떨어져 나간 당이 원래 당과 다시 가까워지고(거리 0.4 안), 4년이 지났고, 둘 다 의석으로 손해를 보고 있으면
+  //    해마다 조금씩 돌아갈 확률이 생긴다(2000 한나라당으로 돌아간 민국당 의원들, 2020 국민의힘으로 돌아간 새로운보수당).
+  _presetWings(){
+    if(this._pwDone) return; this._pwDone=true;
+    const P=this.parties.filter(p=>p.id>=0 && / /.test(p.name) && !p.wing);
+    const byBase=new Map(); for(const p of P){ const parts=p.name.split(' '), base=parts.slice(1).join(' '); if(base.length<2 || parts[0].length>4 || !/(당|연합|전선|동맹|회의|연대)$/.test(base)) continue; (byBase.get(base)||byBase.set(base,[]).get(base)).push(p); }
+    for(const [base, L] of byBase){ if(L.length!==2 || this.parties.some(p=>p.name===base)) continue;
+      const [A,B]=L.sort((x,y)=>(y.support||0)-(x.support||0)), sid=(this._schSeq=(this._schSeq||0)+1), tA=A.name.split(' ')[0], tB=B.name.split(' ')[0];
+      A.wing={sid, base, tag:tA, brand:A.id, baseNotIn:A.notInR? A.notInR.slice() : null}; B.wing={sid, base, tag:tB, brand:A.id, baseNotIn:B.notInR? B.notInR.slice() : null};
+      (this.schisms||(this.schisms=[])).push({id:sid, brand:A.id, base, a:A.id, b:B.id, tags:[tA,tB], since:this.tick, sinceY:this.year(), elec:0, elecN:this.elections.length, heat:0.8, issue:null, why:'프리셋', na:null});
+      if(this._wingMap) this._wingMap(); }
+  }
+  stepReunion(){
+    if(this.reunionOn===false || this.partyLock) return;
+    if(!this._pwDone && this.tick>=1) this._presetWings();
+    if(this.tick%12!==9) return;
+    const T=Math.max(1,this.totalSeats||1), Y=this.year();
+    for(const q of this.parties.slice()){ if(q.id<0 || q._parentId==null || q.wing) continue;
+      const P=this.parties.find(p=>p.id===q._parentId); if(!P || P.wing) { if(!P) q._parentId=null; continue; }
+      if(Y-(q.founded??Y)<4) continue;
+      const d=this.partyDist(q.cent,P); if(d>=0.4) continue;
+      const lossQ=clamp(((q.support||0)-(q.seats||0)/T)*8,0,1), lossP=clamp(((P.support||0)-(P.seats||0)/T)*8,0,1);
+      const pr=0.12*(1-d/0.4)*(0.4+0.6*Math.max(lossQ,lossP))*(this.getFeud? 1-clamp(this.getFeud(q.id,P.id),0,1) : 1);
+      if(rnd()>=pr) continue;
+      const yrs=Y-(q.founded??Y);
+      this._moveSeats(q, P, q.seats||0);
+      for(let i=0;i<N;i++) if(this.party[i]===q.id) this.party[i]=P.id;
+      if(this.pidParty) for(let i=0;i<N;i++) if(this.pidParty[i]===q.id) this.pidParty[i]=P.id;
+      this._repointParty(q.id, P.id); if(this._logDeath) this._logDeath(q.id,'재결합',P.id);
+      this.parties.splice(this.parties.indexOf(q),1);
+      this.pushNews(3,'pos',`<b>재결합</b>. ${q.name}${this._josa(q.name,'이','가')} ${yrs}년 만에 <b>${P.name}</b>${this._josa(P.name,'으로','로')} 돌아간다`);
+      this.chron(`재결합: ${q.name} → ${P.name}(${yrs}년 만)`);
+      break; }
   }
   // ════════ 지역 인물 — 토호·공천 탈락 무소속 ════════
   //
@@ -17859,6 +18179,7 @@ class Sim {
   // 결선 재배분 — 탈락한 당 지지자가 두 결선 후보에게 가는 몫 [앞, 뒤]. 나머지는 기권
   // 보통은 이념이 가까운 쪽으로 85%. 한쪽이 방역선 대상(반체제)이면 이념 거리를 무시하고 반대편으로 몰린다(2002년 프랑스 '공화국 전선')
   _runoffSplit(p, vr){
+    if(this._roW && this._roW.has(p.id) && this._roWv===vr[0].id+':'+vr[1].id) return this._roW.get(p.id);   // 결선 2주 여론전의 결과(10-runoff.js)
     const T=this.cordonOn&&!this.cordonBroken? (this.cordonTargets||new Set()) : new Set();
     const t0=T.has(vr[0].id), t1=T.has(vr[1].id);
     if(t0!==t1){ const safe=t0? 1 : 0, rate=Math.min(0.97, 0.80+0.15*(this.cordonStrength??1)); const w=[0,0]; w[safe]=rate; w[1-safe]=(1-rate)*0.4; return w; }
@@ -18487,11 +18808,37 @@ class Sim {
   // ── 한국어 정당명 문법 ──
   // 어간: 접두어(더불어·새·신·열린·바른·통합)와 접미어(신당·당·연합·연대·회의·회)를 떼고, 'X의Y'(국민의힘)면 X.
   //   국민의힘 → 국민 · 더불어민주당 → 민주 · 정의당 → 정의 · 자유통일당 → 자유통일. 2~5자가 아니면 null(그 틀은 안 쓴다)
+  // ── 정당명 형태소 나누기(30차) ──
+  // 예전엔 접미어를 글자 끝에서 그대로 떼어 '조국혁신당'이 '조국혁 + 신당'이 됐다(혁신의 '신'을 '신당'으로 읽었다).
+  // 정치 낱말 사전으로 왼쪽부터 가장 긴 낱말을 먼저 잡고, 사전에 없는 글자는 이어 붙여 한 덩어리(조국, 누리 같은 고유어나 인명)로 둔다.
+  //   조국혁신당 → 조국/혁신/당 · 민주통합당 → 민주/통합/당 · 신한국당 → 신/한국/당 · 국민의힘 → 국민/의/힘
+  static NAME_LEX=new Set(('민주 자유 정의 혁신 개혁 미래 통합 국민 진보 보수 평화 녹색 노동 사회 공화 독립 연대 희망 한국 대한 통일 민생 공정 행복 정치 조국 우리 '
+    +'바른 열린 시민 인민 전통 애국 국가 민족 농민 청년 여성 기독 불교 환경 기후 공산 사민 복지 번영 전진 중도 창조 경제 안보 연방 지역 자치 해방 혁명 '
+    +'민중 노농 공동 협동 신뢰 신의 신앙 신념 쇄신 갱신 일신 경신 헌신 정신 자신 소신 확신 기본 소득 시대 전환 대안 상식 선진 문화 교육 과학 세계 국제 인권 '
+    +'자주 주권 헌정 입헌 정통 재건 연합 동맹 전선 운동 회의 연맹 집회 지부 개신 공명 공산주의 사회주의 자유주의 민주주의 구락부 동지회 더불어 새로운 '
+    +'블록 그룹 대중 근로 노조 노총 농업 어민 상공 기업 지방 수도 남부 북부 동부 서부 중부 미래통합 새정치 새천년 새누리 한나라 열린우리 자민 공민 의회 '
+    +'당 회 파 의 힘').split(' '));
+  static _segName(name){
+    const n=String(name||'').replace(/\s+/g,''), L=Sim.NAME_LEX, out=[]; let unk='';
+    for(let i=0;i<n.length;){ let m=null;
+      for(let k=Math.min(5,n.length-i);k>=2;k--){ const w=n.substr(i,k); if(L.has(w)){ m=w; break; } }
+      if(!m && L.has(n[i]) && unk.length===0 && i>0) m=n[i];                       // 한 글자 낱말(당, 회, 파, 의, 힘)은 앞 덩어리가 끝났을 때만
+      if(!m && L.has(n[i]) && unk.length>0 && (i===n.length-1 || '당회파'.includes(n[i]))) m=n[i];   // 끝 글자 '당'은 덩어리 뒤에서도 떼어 낸다
+      if(m){ if(unk){ out.push(...Sim._unkSplit(unk)); unk=''; } out.push(m); i+=m.length; } else { unk+=n[i]; i++; } }
+    if(unk) out.push(...Sim._unkSplit(unk)); return out; }
+  static _unkSplit(u){ return /^[신새]+$/.test(u)? u.split('') : [u]; }   // '신신'처럼 겹친 한 글자 접두어는 낱낱이
+  // 이름 끝의 조직 형식(당, 연합, 신당 …)을 낱말 경계에서만 뗀다. 경계가 아니면 그대로
+  static _stripPartySuffix(name, sufs){ const T=Sim._segName(name); if(T.length<2) return name;
+    const S=sufs||['동지회','구락부','당','연합','연대','회의','회','파','블록','그룹','전선','동맹','운동','연맹','집회','계','지부'];
+    const last=T[T.length-1];
+    if(S.includes(last)){ T.pop(); if(T.length>=2 && T[T.length-1]==='신' && last==='당') T.pop(); }   // '○○신당'의 신당은 '신 + 당'으로 나뉜다
+    return T.join(''); }
   static _nameStem(name){
     let n=String(name||'').replace(/\s+/g,'');
     if(!/^[가-힣]+$/.test(n)) return null;                       // 외래 표기·기호가 섞인 이름은 어간을 뽑지 않는다
-    for(const pre of ['더불어','새로운','새','신','열린','바른','통합']) if(n.startsWith(pre) && n.length-pre.length>=2){ n=n.slice(pre.length); break; }
-    for(const suf of ['동지회','구락부','신당','당','연합','연대','회의','회','파','블록','그룹']) if(n.endsWith(suf) && n.length-suf.length>=2){ n=n.slice(0,-suf.length); break; }
+    const T=Sim._segName(n);
+    if(T.length>=2 && ['더불어','새로운','새','신','열린','바른','통합'].includes(T[0]) && T.slice(1).join('').length>=3) T.shift();   // 접두어는 낱말일 때만
+    n=Sim._stripPartySuffix(T.join(''), ['동지회','구락부','당','연합','연대','회의','회','파','블록','그룹']);
     const m=n.match(/^(.{2,4})의(.{1,2})$/); if(m) n=m[1];
     if(n.endsWith('의') && n.length>=3) n=n.slice(0,-1);          // 국민의당 → 국민의 → 국민
     return n.length>=2 && n.length<=5? n : null;
@@ -19278,6 +19625,8 @@ class Sim {
     const natSh=new Map(); { let t=0; votes.forEach((v,id)=>{ if(v>0 && this.parties.some(p=>p.id===id)){ natSh.set(id,v); t+=v; } }); if(!t) for(const p of this.parties){ if(p.id>=0 && (p.support||0)>0){ natSh.set(p.id,p.support); t+=p.support; } }   // 전국 표가 비면 정당 지지로
       natSh.forEach((v,id)=>natSh.set(id, v/(t||1))); }
 
+    // 주의회가 선거인을 고르는 주가 있는데 주의회가 아직 없으면(시작 직후 대선) 먼저 뽑는다
+    if(this.con.ecLegis && this.localGovOn && !(this.localAssemblies && this.localAssemblies.some(Boolean))) this._runLocalAssemblies();
     // 주별 개표
     const ec=new Map();          // 정당 → 선거인 수
     const states=[];
@@ -19293,7 +19642,11 @@ class Sim {
       }
       const c=new Map(); sh.forEach((v,id)=>c.set(id, v*n));
       const arr=[...c.entries()].sort((a,b)=>b[1]-a[1]);
-      const winId=arr[0][0], margin=(arr[0][1]-(arr[1]?arr[1][1]:0))/n*100;
+      let winId=arr[0][0]; const margin=(arr[0][1]-(arr[1]?arr[1][1]:0))/n*100;
+      // 주의회가 선거인을 고르는 주(30차, con.ecLegis: 지역 이름 목록 또는 true) — 1860 사우스캐롤라이나
+      const EL=this.con.ecLegis, legis= EL && (EL===true || (Array.isArray(EL) && EL.includes(REGION_NAMES[r]))) && this._asmMajor && this._asmMajor(r);
+      if(legis && this.parties.some(p=>p.id===legis.top)){ winId=legis.top; if(mode==='prop'){ ec.set(winId,(ec.get(winId)||0)+base[r]);
+        states.push({reg:r, ev:base[r], win:winId, margin, est, legis:true, pct: (c.get(winId)||0)/n*100, swing:false, ru:-1, ruPct:0, alloc:[{id:winId, ev:base[r]}]}); continue; } }
       let award;
       if(mode==='prop'){
         // 주 내 비례 배분
@@ -19303,8 +19656,8 @@ class Sim {
         // 승자독식
         ec.set(winId,(ec.get(winId)||0)+base[r]);
       }
-      states.push({reg:r, ev:base[r], win:winId, margin, est,
-        pct: arr[0][1]/n*100, swing: margin<5,
+      states.push({reg:r, ev:base[r], win:winId, margin, est, legis:!!legis,
+        pct: (c.get(winId)||0)/n*100, swing: margin<5,
         ru: arr[1]? arr[1][0] : -1, ruPct: arr[1]? arr[1][1]/n*100 : 0,
         // 주 안의 선거인 배분 — 승자독식이면 한 정당, 비례면 여럿
         alloc: mode==='prop'
@@ -19544,7 +19897,11 @@ class Sim {
     // 과거 성향 — 지난 선거의 주별 몫에 그 뒤 전국 변화를 더한다(균일 스윙). 첫 선거면 시작 때 넣은 그 주의 실제 득표(지역 득표 자료)에서.
     // 표본이 몇 명뿐인 작은 주가 전국 평균으로 눌리지도, 몇 명의 우연에 휘둘리지도 않게(28차: 1932 미시시피 96%가 59%로 나오던 것)
     const prev=this._stateLean[r] || this._statePrior(r), NP=this._stateLean[r]? this._stateLeanNat : this._seedNat();
-    const alpha = n/(n+25);                 // 유권자 25명 수준이면 절반은 과거 성향
+    // 유권자 25명 수준이면 절반은 과거 성향. 첫 선거의 실제 주별 득표(사전값)는 더 믿는다(80명 수준이면 절반) — 석 달 사이 표본이 이념대로 다시 섞이며
+    //   1912 일리노이 루스벨트가 46%(실제 34%)로 부풀었다
+    //   사전값은 시나리오가 시작하는 그 선거의 실제 결과라, 선거가 가까울수록(2년 안이면 비례해서) 더 믿는다
+    const fresh= this._stateLean[r]? 1 : clamp((this.tick-(this._presetAt||0))/24, 0.25, 1);
+    const alpha = n/(n+(this._stateLean[r]? 25 : 80))*fresh;
     const out=new Map();
     const ids=new Set([...c.keys(), ...(prev? prev.keys() : [])]);
     for(const id of ids){
@@ -19579,8 +19936,11 @@ class Sim {
   //   선거인단이 없으면 같은 조정을 전국 표(정당 지지 × 후보 매력)에 한다.
   //   전략 투표(뒤베르제): 주마다 가망 없는 후보(상위 2위 밖, 2위의 80% 미만)의 지지자 일부가 가장 가까운 유력 후보로 옮긴다.
   //     몫 = 0.45 × 가망 없음(1 − 자기 몫/2위 몫) × 박빙(0.6~1). 이념이 너무 멀면(1.6 넘게) 기권. 결선이 있으면 1차는 소신 투표라 ¼, 주 안 비례 선거인단은 0.3.
-  _presMult(p){ const L=p.leader; if(!L) return 1;
-    return Math.max(0, 1 + ((L.charisma||0.5)-0.5)*0.34 + ((L.integrity||0.5)-0.5)*0.16 + (L.scandalArc? -0.22 : 0)); }
+  // 후보 개인 매력 배율. 프리셋이 준 지지율은 그때 후보의 매력까지 담은 값이라(1912 루스벨트 27.4%는 루스벨트라서 27.4%다), 프리셋에서 시작한 당은
+  //   역사 시나리오에선 그때 후보의 배율로 나눈다(29차: 예전엔 매력을 한 번 더 곱해 루스벨트가 32%, 선거인 200명을 넘겼다). 후보가 바뀌면 새 후보 ÷ 처음 후보만큼 움직인다
+  _presMultRaw(L){ return Math.max(0, 1 + ((L.charisma||0.5)-0.5)*0.34 + ((L.integrity||0.5)-0.5)*0.16 + (L.scandalArc? -0.22 : 0)); }
+  _presMult(p){ const L=p.leader; if(!L) return 1; const m=this._presMultRaw(L);
+    return p._pm0? m/p._pm0 : m; }   // _pm0은 실제 득표로 시작하는 역사 시나리오(10-histfx.js)가 정한다. 여론조사로 시작하는 프리셋은 후보 매력을 그대로 곱한다
   _presRate(p, k){ return (!p || !k || p===k)? 1 : clamp(0.92 - 0.3*this.partyDist(p.cent, k), 0.45, 0.88); }
   presStateShares(r){
     const A=this._presAdj, SS=this.stateShares(r); if(!A) return SS;
@@ -19613,7 +19973,10 @@ class Sim {
     const close=0.6+0.4*clamp(1-margin/0.25,0,1), out=new Map(m);
     for(const [id,v] of arr){ if(viable.includes(id)) continue; const p=this.parties.find(q=>q.id===id); if(!p) continue;
       // 대선 탈것(10-thirdcand.js)은 전략 투표가 덜 먹힌다 — 아웃사이더의 '메시지 표', 지역 날개는 자기 지역에서 거의 안 먹힌다
-      const res= p.presVehicle==='region'? ((p.vehHome||[]).includes(r)? 0.9 : 0.3) : (p.stratResist||0);
+      // 오래된 큰 당의 지지자는 가망이 없어도 당을 찍는다(1912 태프트 23%, 루스벨트로 옮겨 가지 않았다). 제도화가 0.4를 넘는 만큼, 최대 60%까지 버틴다
+      const inst= p.inst ?? clamp(0.5*clamp((this.year()-(p.founded??this.year()))/30,0,1) + 0.3*(p.org??0.2) + 0.1, 0, 1);   // 제도화 지수가 아직 없으면(시작 직후) 나이와 조직으로
+      const loyal= p.presVehicle? 0 : clamp((inst-0.4)/0.4,0,1)*0.6;
+      const res=Math.max(loyal, p.presVehicle==='region'? ((p.vehHome||[]).includes(r)? 0.9 : 0.3) : (p.stratResist||0));
       const f=k*0.45*clamp(1-(v/tot)/Math.max(s2,1e-6),0,1)*close*(1-res); if(f<=0) continue;
       let best=null, bd=1e9; for(const vid of viable){ const q=this.parties.find(x=>x.id===vid); if(!q) continue; const d=this.partyDist(p.cent,q); if(d<bd){ bd=d; best=vid; } }
       const mv=v*f; out.set(id, v-mv);
@@ -20258,13 +20621,20 @@ class Sim {
     const isSat=(x,mid)=>{ const q=this.parties.find(p=>p.id===x.id); if(q) return q.satelliteOf===mid; const l=(this.partyLog||[]).find(l=>l.pid===x.id); return !!l && l.why==='흡수' && l.into===mid && (l.died??0)>=(LE.year??0); };   // 이미 흡수된 위성은 연혁에서
     const withSat=r=> r.seats + (LE.results||[]).filter(x=>x.id!==r.id && isSat(x,r.id)).reduce((a,x)=>a+(x.seats||0),0);
     const maj= LE && LE.results? LE.results.find(r=>r.id>=0 && withSat(r)>(LE.total||1)/2) : null;
-    const drawer= mode==='legislature' && maj? this.parties.find(p=>p.id===maj.id) : null;
+    // 연방 국가(주지사가 있는 판)는 주마다 그 주를 쥔 당이 긋는다 — 미국 하원 지도는 주 의회가 긋는다. 전국 과반 한 당이 50개 주를 다 긋지 않는다.
+    //   주지사의 당이 그 주 직전 총선에서도 1위면 그 당이, 아니면 주 정부가 갈려 타협 지도. 주마다 엇갈린 조작이 전국에선 서로 상쇄된다(28차까지는 전국 과반이 다 그어 다수당이 굳었다)
+    const FED= mode==='legislature' && ((this.governors && this.governors.some(Boolean)) || this.con.senate==='FEDERAL');
+    const drawerOf= FED? this._stateDrawers() : null;
+    const drawer= !FED && mode==='legislature' && maj? this.parties.find(p=>p.id===maj.id) : null;
+    const dOf= r=> FED? drawerOf[r] : drawer;
     const M={nd, mode, t:this.tick, base:base.slice(), drawer: drawer? drawer.id : null, drawerName: drawer? drawer.name : null, slot:null};
-    if(drawer){
+    if(FED){ const c=new Map(); drawerOf.forEach(p=>{ if(p) c.set(p.name,(c.get(p.name)||0)+1); }); M.byState=[...c].sort((a,b)=>b[1]-a[1]); }
+    if(drawer || (FED && drawerOf.some(Boolean))){
       M.slot=new Int16Array(N).fill(-1);
-      for(let r=0;r<NREG;r++){ const nr=base[r]; const idx=[];
+      for(let r=0;r<NREG;r++){ const nr=base[r]; const idx=[]; const drawer=dOf(r);
         for(let i=0;i<N;i++) if(this.region[i]===r && this.age[i]>=18) idx.push(i);
         if(nr<=1 || idx.length<nr*2){ idx.forEach(i=>M.slot[i]=0); continue; }
+        if(!drawer){ idx.sort((a,b)=>(this.nbhd? this.nbhd[a]:0)-(this.nbhd? this.nbhd[b]:0)); idx.forEach((i,q)=>M.slot[i]=Math.min(nr-1, Math.floor(q*nr/idx.length))); continue; }
         const pro=i=> this.party[i]===drawer.id? 1 : 0;
         idx.sort((a,b)=>(pro(a)-pro(b)) || ((this.nbhd? this.nbhd[a]:0)-(this.nbhd? this.nbhd[b]:0)));
         const d=idx.reduce((a,i)=>a+pro(i),0)/idx.length, size=idx.length/nr;
@@ -20275,9 +20645,21 @@ class Sim {
       }
     }
     // 국토가 있으면(지도 경계) 선거구를 실제 땅 조각으로 긋는다 — 위의 지도(slot)는 땅 없는 세계의 대체 경로
-    const geo=this._geoRedistrict(M, nd, base, drawer); if(geo) M.slot=null;
+    const geo=this._geoRedistrict(M, nd, base, FED? dOf : drawer); if(geo) M.slot=null;
+    if(FED && M.byState.length) this.pushNews(2,'norm',`<b>선거구 재획정</b>. 주마다 그 주를 쥔 당이 긋는다. ${M.byState.map(([n,k])=>`${n} ${k}개 주`).join(', ')}, 나머지는 타협 지도${M.gain>0.5? `. 그은 당들이 기대한 의석 합 +${M.gain.toFixed(0)}` : ''}`);
     if(drawer) this.pushNews(2,'norm',`<b>선거구 재획정</b> — 의회 과반 ${drawer.name}이 새 지도를 그었다${geo && M.geo.pp!=null? ` · 선거구 모양 지수 ${M.geo.pp.toFixed(2)}(1에 가까울수록 둥글다)${M.gain>0.5? ` · 자기 당 기대 의석 +${M.gain.toFixed(0)}` : ''}` : ''}`);
     this._dmap=M;
+  }
+  _stateDrawers(){
+    const LE=this.elections[this.elections.length-1], cnt=Array.from({length:NREG},()=>new Map());
+    for(let i=0;i<N;i++){ if(this.age[i]<18 || this.party[i]<0) continue; const m=cnt[this.region[i]]; m.set(this.party[i],(m.get(this.party[i])||0)+1); }
+    const GV=this.governors && this.governors.some(Boolean), AS=this.localAssemblies && this.localAssemblies.some(Boolean);
+    // 주의회가 있으면 트라이펙타(주 행정부 + 주의회 과반)인 당만 자기 지도를 긋는다(30차). 갈린 주는 타협 지도
+    if(AS) return Array.from({length:NREG},(_,r)=>{ const t=this._trifecta? this._trifecta(r) : null; return t==null? null : (this.parties.find(p=>p.id===t)||null); });
+    return Array.from({length:NREG},(_,r)=>{ const A=[...cnt[r]].sort((a,b)=>b[1]-a[1]), top=A[0]; if(!top) return null;
+      if(GV){ const g=this.governors[r]; if(!g || top[0]!==g.partyID) return null; }   // 주지사의 당이 그 주 1위여야 — 주 정부가 갈리면 타협 지도
+      else if(A[1] && top[1]<A[1][1]*1.15) return null;   // 주지사 제도가 꺼진 판: 그 주 1위가 2위보다 15% 넘게 앞서야 주 의회를 쥔 것으로
+      return this.parties.find(p=>p.id===top[0])||null; });
   }
   // ════ 땅 위의 선거구 ════
   // 지역마다 '동네 칸'을 선거구 수 × u개 깐다(06-hexcarto.js 벌집 카토그램과 같은 땅). 동네 칸은 동네 키(사회경제 위치) 순서로
@@ -20318,7 +20700,7 @@ class Sim {
     const t0=Date.now();
     while(!(this._geoPre && this._geoPre.has(S.key))){ const r=yield 'wait'; if(r==='sync' || Date.now()-t0>8000) return; }
   }
-  _geoRedistrict(M, nd, base, drawer){
+  _geoRedistrict(M, nd, base, drawerArg){
     const SP=this._geoSpec(nd, base); if(!SP) return false;
     const u=SP.u, key=SP.key, mag=Math.max(1,this._distMagHint|0);
     if(!this._geoLayout || this._geoLayout.key!==key){ let L=null;
@@ -20342,6 +20724,7 @@ class Sim {
       const cut=[]; for(let j=1;j<nU;j++){ const q=Math.floor(j*idx.length/nU); cut.push(idx.length? this.nbhd[idx[Math.min(idx.length-1,q)]] : 0); }
       G.cut.push(cut);
       const dist=U.map(c=>c.g);
+      const drawer= typeof drawerArg==='function'? drawerArg(r) : drawerArg;
       if(drawer && base[r]>1 && mag===1 && idx.length>=base[r]*2){
         // 칸별 표 — 그리는 당 / 그 밖의 정당별
         const pro=new Float64Array(nU), opp=Array.from({length:nU},()=>new Map()), tot=new Float64Array(nU);
@@ -20459,7 +20842,7 @@ class Sim {
       if(M0 && M0.nd===nd && M0.mode===md && (this.tick-M0.t<120 || this.con.reapport==='frozen') && M0.base && M0.base.length===NREG && M0.base.reduce((a,b)=>a+b,0)===nd) for(let r=0;r<NREG;r++) base[r]=M0.base[r]; }
     if(this._apportStats) this._apportStats(base, pop);   // 표의 등가성(10-apport.js)
     this.district=new Int16Array(N).fill(-1);
-    this.districtRegion=new Int8Array(nd).fill(0);
+    this.districtRegion=new Int16Array(nd).fill(0);   // 지역이 127개를 넘는 판(나라 조립 150주)도 있다
     // 선거구 획정 — 10년마다(인구조사 주기) 다시 긋는다. 누가 긋느냐는 헌법 값(districter).
     this._ensureNbhd();
     { const mode=this.con.districter||'independent', M=this._dmap;
@@ -20495,7 +20878,8 @@ class Sim {
     const votes=new Map(this.parties.map(p=>[p.id,0]));
     const dTally= nd? Array.from({length:nd},()=>new Map()) : null;
     let cast=0;
-    const viable=new Set(this.parties.filter(p=>p.support>=0.10).map(p=>p.id));
+    const LSh=this._localShare? this._localShare() : null;   // 지방 교두보(30차): 전국 지방의석 4% 이상이면 '찍어도 되는 당'
+    const viable=new Set(this.parties.filter(p=>p.support>=0.10 || (LSh && (LSh.get(p.id)||0)>=0.04)).map(p=>p.id));
     // 당선권은 선거구에서 정한다(콕스의 M+1 — 소선거구면 그 선거구 상위 2개 당). 전국 3위라도 내 선거구 1·2위면 사표가 아니다.
     // 예전엔 전국 10% 미만이면 어디서든 당선권 밖으로 보아, 퀘벡 25%의 퀘벡블록 지지자까지 대거 전략 투표로 떠났다(의석 0)
     let viableD=null;
@@ -20633,7 +21017,8 @@ class Sim {
       pooled.forEach((o,d)=>{ if(!o) return; dTally[d].clear(); o.forEach((v,k)=>dTally[d].set(k,v)); });
     }
     if(dTally && this.distMemoryOn!==false){
-      if(!this._distLean || this._distLean.length!==dTally.length) this._distLean=new Array(dTally.length).fill(null);
+      if(!this._distLean || this._distLean.length!==dTally.length){ this._distLean=new Array(dTally.length).fill(null); this._distLeanNat=null; }
+      let VT=0; votes.forEach(v=>VT+=v); const NN=new Map(); if(VT>0) votes.forEach((v,k)=>NN.set(k,v/VT)); const NO=this._distLeanNat; this._distLeanNat=NN;
       const alive=new Set(this.parties.map(p=>p.id));
       for(let d=0; d<dTally.length; d++){
         const t=dTally[d]; let n=0; t.forEach(v=>{ if(v>0) n+=v; });
@@ -20645,13 +21030,33 @@ class Sim {
         for(const id of ids){
           if(id!==-2 && !alive.has(id)) continue;
           const cur=Math.max(0,t.get(id)||0)/n;
-          const old= prev && prev.has(id)? prev.get(id) : cur;
+          // 지난 성향에 전국 변화를 고르게 더한다(균일 스윙) — 예전엔 지난 몫 그대로라 첫 선거의 판세가 선거구에 굳어, 전국 득표가 52%로 내려와도
+          // 선거구 평균은 57%에 머물렀다(득표 52% → 의석 68%)
+          const sw= (NN && NO && NO.has(id))? (NN.get(id)||0)-NO.get(id) : 0;
+          const old= prev && prev.has(id)? Math.max(0, prev.get(id)+sw) : cur;
           const v=alpha*cur+(1-alpha)*old;
           if(v>0.003){ out.set(id,v); sum+=v; }
         }
         t.clear(); out.forEach((v,id)=>t.set(id, v/sum*n));
         this._distLean[d]=new Map([...out.entries()].map(([k,v])=>[k,v/sum]));
+        // 지역구 현역 — 지난번 이 선거구 1위 당의 후보는 이름이 알려져 있고 지역 일을 챙겨 왔다(미국 하원 현역 이점 3~7%p, 겔먼과 킹).
+        //   전국 바람이 불어도 현역 선거구가 덜 뒤집힌다. 기억에는 넣지 않는다(쌓이지 않게)
+        const IB=this.tune.distIncumb??0.03;
+        if(IB>0 && prev && prev.size){ let w=null, wv=-1; prev.forEach((v,k)=>{ if(k>=0 && v>wv){ wv=v; w=k; } });
+          if(w!=null && alive.has(w) && t.has(w)){ const add=IB*n; t.set(w, t.get(w)+add); t.forEach((v,k)=>t.set(k, v*n/(n+add))); } }
       }
+    }
+    // 선거구 분리(sorting) — 표본이 선거구마다 대여섯 명이라 동네의 실제 쏠림(같은 성향끼리 모여 살고, 이웃끼리 닮아 간다: 비숍의 '빅 소트', 헉펠트의 맥락 효과)을
+    //   다 담지 못한다. 실제 미국 하원 선거구의 양당 득표는 표준편차 0.17쯤인데 여기선 0.10~0.13이라, 전국 2%p 차이가 의석 18%p 차이가 됐다(실제는 5%p 안팎).
+    //   그 지역 평균에서 벗어난 몫을 distSortK배로 늘린다. 기억엔 넣지 않는다
+    const SK=this.tune.distSortK??1.6;
+    if(dTally && dTally.length>NREG && SK!==1 && this.districtRegion && this.districtRegion.length===dTally.length){
+      const RM=Array.from({length:NREG},()=>new Map()), RT=new Float64Array(NREG);
+      dTally.forEach((t,d)=>{ const r=this.districtRegion[d]; if(!RM[r]) return; t.forEach((v,k)=>{ if(v>0){ RM[r].set(k,(RM[r].get(k)||0)+v); RT[r]+=v; } }); });
+      dTally.forEach((t,d)=>{ const r=this.districtRegion[d]; if(!RM[r]) return; let n=0; t.forEach(v=>{ if(v>0) n+=v; }); if(n<=0 || RT[r]<=0) return;
+        const o=new Map(); let z=0; const ks=new Set([...t.keys(), ...RM[r].keys()]);
+        for(const k of ks){ const m=(RM[r].get(k)||0)/RT[r], sh=Math.max(0,t.get(k)||0)/n, v=Math.max(0, m+SK*(sh-m)); if(v>0){ o.set(k,v); z+=v; } }
+        if(z>0){ t.clear(); o.forEach((v,k)=>t.set(k, v/z*n)); } });
     }
     if(dTally){ this._lastND=dTally.length; if(this._applyNotables) this._applyNotables(votes, dTally); }
     return {votes, dTally, cast};
@@ -21378,7 +21783,13 @@ class Sim {
       }
       const reg=Array.from({length:NREG},()=>new Map());
       // 주별 지지 — 작은 주의 표본 잡음을 줄인 값 (선거인단과 같은 기준)
+      // 상원 간선(30차) — 'legis': 주의회 다수당이 그 주 상원 의석을 다 가져간다(1913년 전 미국). 'gov': 주 정부가 보낸다(독일 연방참의원, 연정 의석 비례)
+      const SB=C.senFedBy||'popular', AS=(SB!=='popular') && this.localAssemblies && this.localAssemblies.some(Boolean);
       for(let r=0;r<NREG;r++){ const SS=this.stateShares? this.stateShares(r) : null;
+        if(AS && this.localAssemblies[r] && this.localAssemblies[r].seats.size){ const a=this.localAssemblies[r], g=this.governors && this.governors[r];
+          if(SB==='gov' && g && g.coalition){ for(const id of g.coalition) reg[r].set(id, a.seats.get(id)||0); }
+          else { const M=this._asmMajor(r); if(M) reg[r].set(M.top, 1); }
+          continue; }
         if(SS) SS.shares.forEach((v,id)=>reg[r].set(id, v*SS.n));
         else for(let i=0;i<N;i++){ if(this.region[i]!==r||this.age[i]<C.voteAge||this.party[i]<0)continue; reg[r].set(this.party[i],(reg[r].get(this.party[i])||0)+1); } }
       if(this.commitStateLean) this.commitStateLean();
@@ -21529,9 +21940,11 @@ class Sim {
     let win;
     if(needRunoff){
       let r2=[0,0];
+      const RC=this._runoffCampaign? this._runoffCampaign(vr, votes) : null;   // 결선 사이 2주(30차, 10-runoff.js)
       for(const p of this.parties){ const v=votes.get(p.id)||0;
         if(p.id===vr[0].id)r2[0]+=v; else if(p.id===vr[1].id)r2[1]+=v;
         else { const w=this._runoffSplit(p, vr); r2[0]+=v*w[0]; r2[1]+=v*w[1]; } }
+      if(RC && RC.deb){ const t=r2[0]+r2[1], mv=RC.deb*t; r2[0]+=mv; r2[1]-=mv; }
       win=vr[r2[0]>=r2[1]?0:1];
       this._presRecTick=this.tick;
       this._presRec={ mode:'runoff', unify:this._presUnify||[], ec:ecRec, finalists:vr.map((p,j)=>({id:p.id,name:p.name,color:p.color,votes:r2[j]})),
@@ -21576,7 +21989,7 @@ class Sim {
         // 선거인단 요약 — 역대 비교·주 이동용
         ec: ecRec? { mode:ecRec.mode, total:ecRec.ecTotal, need:ecRec.need, winner:ecRec.winner,
           rows:(ecRec.rows||[]).map(r=>({id:r.id, name:r.name, color:r.color, ev:r.ev})),
-          states:(ecRec.states||[]).map(st=>({reg:st.reg, win:st.win, ev:st.ev, margin:st.margin, est:st.est, pct:+(st.pct||0).toFixed(1), ru:st.ru, ruPct:+(st.ruPct||0).toFixed(1)})),
+          states:(ecRec.states||[]).map(st=>({reg:st.reg, win:st.win, ev:st.ev, margin:st.margin, est:st.est, pct:+(st.pct||0).toFixed(1), ru:st.ru, ruPct:+(st.ruPct||0).toFixed(1), legis:st.legis||undefined})),
           inversion:!!ecRec.inversion, contingent:!!ecRec.contingent } : null,
         y:this.year(), pid:win.id, name:win.name, color:win.color,
         campaign:(this._camp && this._camp.t===this.tick && this._camp.kind==='pres')? this._camp.rec : null,
@@ -21708,6 +22121,7 @@ class Sim {
       eff.set(p.id, vs>0.001? ss/vs : 0);   // 1이면 비례, 0이면 완전 死票
     }
     // 당선권(큰) 정당 = 효율 좋고 의석 많은
+    const LS2=this._localShare? this._localShare() : null;
     const viable=[...this.parties].filter(p=>p.id>=0 && p.seats>0)
       .sort((a,b)=>b.seats-a.seats);
     if(!viable.length) return;
@@ -21715,7 +22129,8 @@ class Sim {
     const tmp=new Float64Array(6);
     for(let i=0;i<N;i++){
       const pid=this.party[i]; if(pid<0||this.age[i]<18) continue;
-      const e=eff.get(pid); if(e===undefined) continue;
+      let e=eff.get(pid); if(e===undefined) continue;
+      if(LS2){ const ls=LS2.get(pid)||0; if(ls>0) e=Math.max(e, 0.7*clamp(ls/0.06,0,1)); }   // 지방 의석이 있으면 사표 심리가 덜하다
       // 死票 정도: 효율 1 이상이면 면제, 낮을수록 이탈 압력. 득표 적은 정당일수록 死票 심리 큼
       if(e>=0.7) continue;
       const wasted = (0.7-e)/0.7;                   // 0~1
@@ -21733,7 +22148,7 @@ class Sim {
         this.partyID[i]=clamp(this.partyID[i]+0.35); defected++; }
     }
     // 당선권 정당에 남은 지지자: 정당일체감 누적 (반복 학습)
-    const viableSet=new Set(viable.map(p=>p.id));
+    const viableSet=new Set(viable.map(p=>p.id)); if(LS2) LS2.forEach((v,id)=>{ if(v>=0.04) viableSet.add(id); });
     for(let i=0;i<N;i++){ if(this.age[i]<18)continue;
       if(viableSet.has(this.party[i])) this.partyID[i]=clamp(this.partyID[i]+0.04*sysFactor);
       else this.partyID[i]=clamp(this.partyID[i]-0.02);   // 군소정당이면 일체감 서서히 약화
@@ -23568,7 +23983,9 @@ class Sim {
       const rest=Math.max(0.02, 1-known);
       for(let k=0;k<K;k++) if(t[k]<0) t[k]= unk>0? Math.max(0.0005, rest*nat[k]/unk) : 0.0005;
       const z=t.reduce((a,b)=>a+b,0); for(let k=0;k<K;k++) t[k]/=z; return t; });
-    for(let it=0;it<60;it++){ const avg=new Float64Array(K); for(let r=0;r<NREG;r++) for(let k=0;k<K;k++) avg[k]+=TR[r][k]*cnt[r]/nA;
+    // 전국 합을 맞출 때 지역 비중 — 자료에 지역별 실제 투표 수가 있으면 그것으로(29차: 인구로 재면 투표가 적던 1912 남부의 민주당 압승이 부풀어 북부의 민주당이 눌렸다)
+    const VW= RV.wv && RV.wv.length===NREG? (()=>{ const t=RV.wv.reduce((a,b)=>a+b,0)||1; return RV.wv.map(x=>x/t); })() : null;
+    for(let it=0;it<60;it++){ const avg=new Float64Array(K); for(let r=0;r<NREG;r++) for(let k=0;k<K;k++) avg[k]+=TR[r][k]*(VW? VW[r] : cnt[r]/nA);
       for(let r=0;r<NREG;r++){ let z=0; for(let k=0;k<K;k++){ TR[r][k]*=nat[k]/Math.max(1e-9,avg[k]); z+=TR[r][k]; } for(let k=0;k<K;k++) TR[r][k]/=z; } }
     // ② 지역 성향 — 사회 구성만으로 기대되는 지역 득표(지역 배율 없이 전국 비율로만 보정한 배정 확률)와 목표의 차이
     const kK=this.tune.regVoteK??0.8;
@@ -24393,7 +24810,7 @@ class Sim {
              P('개혁정치당',0.020,'#E46E1B',0.4,1.0,0.1,0.3), P('동물당',0.020,'#006C2E',-0.5,-0.8,0.2,0),
              P('기독교연합',0.020,'#00A7EB',0,0.6,0,0.1), P('50플러스',0.013,'#92278F',-0.2,0.2,0.4,0.1),
              P('볼트',0.007,'#502379',0.1,-0.8,0.1,-0.4) ]}),
-    germany: Sim._patch({resource:0.05, cc:'DE', structU:-1.5, names:{de:0.65,intl:0.15,generic:0.2}, form:'PARL',     regions:16, con:{fundLaw:'public',method:'MMP',lowerSeats:630,districtRatio:0.475,threshold:5,term:4,senate:'FEDERAL',senSeats:69,senPower:0.5,adj:{overhang:'none'}}, constructiveNC:true, partyBan:true,
+    germany: Sim._patch({resource:0.05, cc:'DE', structU:-1.5, names:{de:0.65,intl:0.15,generic:0.2}, form:'PARL',     regions:16, con:{fundLaw:'public',method:'MMP',lowerSeats:630,districtRatio:0.475,threshold:5,term:4,senate:'FEDERAL',senSeats:69,senPower:0.5,senFedBy:'gov',localCycle:'staggered',localSys:'MMP',localExec:'parl',adj:{overhang:'none'}}, constructiveNC:true, partyBan:true,
               desc:'내각제 · 연동형 비례(봉쇄 5%) · 연방 상원(주정부 대표)',
               seed:[ // 중도우파·중도좌파 양대 + 녹색·자유·좌파·극우
                 {name:'기독교민주연합', share:0.27, age:[16, 26, 36], color:'#000000', cent:[-0.15, 0.05, 0.35,  0.05, -0.10,  0.10], rad:0.12},
@@ -24702,7 +25119,7 @@ class Sim {
     usa: Sim._patch({resource:0.14, cc:'US', 
       // 지역 정서(10-xeno.js) — 흑인 인구 비율(2020 인구조사)과 오늘의 백인 배타 정서 기준값. 흑인 유권자 열에 아홉은 민주당
       minority:{name:'흑인', share:0.124, excl:0.2, host:0.3, law:true, lean:{'민주당':7}, reg:{'캘리포니아':0.057,'텍사스':0.122,'플로리다':0.151,'뉴욕':0.148,'펜실베이니아':0.105,'일리노이':0.139,'오하이오':0.123,'조지아':0.310,'노스캐롤라이나':0.205,'미시간':0.135,'뉴저지':0.124,'버지니아':0.186,'워싱턴':0.040,'애리조나':0.045,'매사추세츠':0.065,'테네시':0.158,'인디애나':0.094,'메릴랜드':0.291,'미주리':0.112,'위스콘신':0.062,'콜로라도':0.038,'미네소타':0.066,'사우스캐롤라이나':0.250,'앨라배마':0.258,'루이지애나':0.314,'켄터키':0.079,'오리건':0.019,'오클라호마':0.070,'코네티컷':0.103,'유타':0.011,'아이오와':0.038,'네바다':0.093,'아칸소':0.149,'미시시피':0.366,'캔자스':0.055,'뉴멕시코':0.020,'네브래스카':0.048,'아이다호':0.007,'웨스트버지니아':0.035,'하와이':0.016,'뉴햄프셔':0.014,'메인':0.016,'로드아일랜드':0.057,'몬태나':0.004,'델라웨어':0.217,'사우스다코타':0.020,'노스다코타':0.031,'알래스카':0.029,'버몬트':0.013,'와이오밍':0.008}}, 
-      structU:-1, names:{anglo:0.8,intl:0.05,generic:0.15}, form:'PRES',     regions:50, con:{districter:'legislature',fundLaw:'private',presTerm:4,presLimit:2,presOffset:0,method:'FPTP',lowerSeats:435,term:2,renewHalf:false,senate:'FEDERAL',senSeats:100,senTerm:6,senRenew:true,senClasses:3,senPower:1.0,majority:0.5,presRunoff:false,ecOn:true,ecMode:'wta',ecSize:538,ecMin:3,senFedMode:'equal',nomination:'open',primaryLaw:'closed'},
+      structU:-1, names:{anglo:0.8,intl:0.05,generic:0.15}, form:'PRES',     regions:50, con:{districter:'legislature',localCycle:'midterm',localSys:'FPTP',ratify:'states',fundLaw:'private',presTerm:4,presLimit:2,presOffset:0,method:'FPTP',lowerSeats:435,term:2,renewHalf:false,senate:'FEDERAL',senSeats:100,senTerm:6,senRenew:true,senClasses:3,senPower:1.0,majority:0.5,presRunoff:false,ecOn:true,ecMode:'wta',ecSize:538,ecMin:3,senFedMode:'equal',nomination:'open',primaryLaw:'closed'},
               desc:'대통령제 · 소선거구 · 연방 상원(주별 2석, 1/3씩 개선, 대칭형)',
               seed:[ // 강한 양당제, 이념거리 큼
                 {name:'공화당',     share:0.47, age:[38, 48, 53], color:'#d02020', cent:[-0.45, 0.15, 0.40,  0.20, -0.10, -0.05], rad:0.20},
@@ -25137,6 +25554,7 @@ class Sim {
           if(this._foreignClaims){ this._foreignClaims(true); for(const f of this.foreign) if(!f._claimOn){ const d=x.foreign.find(q=>q.base===f.base); f.claim=0; f.rel=d.rel??0; f.rel0=d.rel0??d.rel??0; } } } } }
     // 정파 대표
     if(x.leaders) for(const p of this.parties){ if(p.id<0 || !x.leaders[p.name]) continue; if(!p.leader && this._mkLeader) p.leader=this._mkLeader(p,null); if(p.leader) p.leader.name=x.leaders[p.name]; }
+    for(const p of this.parties) if(p.id>=0 && p.leader && this._presMultRaw){ p._pm0=this._presMultRaw(p.leader); if(p._seedShare==null) p._seedShare=p.support||0; }   // 지금 후보의 매력은 이미 시작 지지에 들어 있다
     // 첫 소식 — 엔진의 '새 공화국이 수립되었다'는 지운다
     this.news=this.news.filter(n=>!/새 공화국이 수립/.test(n.html||''));
     for(const c of (x.chron||[])) this.chron(tok(c));
@@ -25707,13 +26125,20 @@ class Sim {
     const cost=Array.from({length:NREG},(_,r)=>Math.max(0, Math.log(Math.max(0.2,(REGION_TRAITS[r]||{}).wealth??1))));
     const RP=this._regPsy, assim=T.migAssim??0.3;
     const inF=new Float64Array(NREG), outF=new Float64Array(NREG); let moved=0;
+    // 대이동(29차) — 소수 집단 시민은 배타 정서가 짙은 지역을 떠나 옅은 도시로 간다(1910~70 미국 흑인 600만 명, 남부에서 북부와 서부 도시로).
+    //   밀어내는 힘 = 지금 지역 정서(0.4 넘는 몫), 끄는 힘 = 정서 차이 + 이미 그곳에 사는 같은 집단(연쇄 이주) + 전쟁 중 공장 일자리.
+    //   무권 신분(노예)은 옮기지 못한다
+    const XM=(T.migXeno??1)>0 && this._xenoOn && this._xenoOn() && this._xenoReg, XR=XM? this._xenoReg : null, MR=this._minReg||[], warJ=this.war? 1 : 0;
     for(let i=0;i<N;i++){
       const a=this.age[i]; if(a<18) continue;
+      if(this.estateOn && this.estate && this.estate[i]===4) continue;
       const ageF= a<20? 0.5 : a<35? 1 : a<50? 0.45 : a<65? 0.2 : 0.1;
-      if(rnd() >= rate*ageF*(0.6+0.8*this.education[i])) continue;
-      const o=this.region[i], q=this.party[i], h= q>=0? sortK*(0.3+this.polInterest[i]) : 0;
+      const o=this.region[i], mx= XM && this.minority[i];
+      const push= mx? clamp(((XR[o]||0)-0.4)/0.4,0,1)*(1+warJ) : 0;
+      if(rnd() >= rate*ageF*(0.6+0.8*this.education[i])*(1+0.3*push)) continue;
+      const q=this.party[i], h= q>=0? sortK*(0.3+this.polInterest[i]) : 0;
       let best=-1, bu=-1e9;
-      for(let r=0;r<NREG;r++){ if(r===o) continue; const u=A[r]-far(o,r)-0.9*cost[r]*clamp(1-(this.income[i]||0.5),0,1)+(h? h*((RS[r].get(q)||0)-(RS[o].get(q)||0)) : 0)+gauss(0,0.45); if(u>bu){ bu=u; best=r; } }
+      for(let r=0;r<NREG;r++){ if(r===o) continue; const u=A[r]-far(o,r)-0.9*cost[r]*clamp(1-(this.income[i]||0.5),0,1)+(h? h*((RS[r].get(q)||0)-(RS[o].get(q)||0)) : 0)+(mx? -0.45*((XR[r]||0)-(XR[o]||0)) + 0.5*(MR[r]||0)*((REGION_TRAITS[r]||{}).urban??0.5) + (warJ? 0.3*((REGION_TRAITS[r]||{}).urban??0.5) : 0) : 0)+gauss(0,0.45); if(u>bu){ bu=u; best=r; } }
       if(best<0 || bu < A[o]-0.9*cost[o]*clamp(1-(this.income[i]||0.5),0,1)+0.15) continue;   // 이사에는 비용이 든다 — 지금 지역보다 확실히 나아야 옮긴다
       this.region[i]=best; moved++; outF[o]++; inF[best]++;
       if(this.nbhd && this.nbhd.length===N) this.nbhd[i]=NaN;   // 새 동네 — 다음 선거 때 동네 키를 새로 받는다
@@ -26171,9 +26596,10 @@ class Sim {
     this._xenoReg=Array.from(s,(v,r)=>+(c[r]? v/c[r] : 0).toFixed(4)); }
   // 정당의 얼굴 — 소수 집단과 다수 집단의 지지 격차, 다수 지지자의 평균 정서
   _xenoImages(){ const tot=new Map(), mn=new Map(), xs=new Map(), xm=new Map(); let A=0, AM=0;
-    for(let i=0;i<N;i++){ if(this.age[i]<18) continue; A++; if(this.minority[i]) AM++; const q=this.party[i]; if(q<0) continue;
+    const RV=this._rvOn && this._rvOn();   // 참정권이 없는 사람(노예, 투표권 없는 신분)의 마음은 정당의 얼굴이 되지 못한다 — 1860 남부의 노예는 어느 당의 표도 아니었다
+    for(let i=0;i<N;i++){ if(this.age[i]<18) continue; if(RV && !this.canVote(i)) continue; A++; if(this.minority[i]) AM++; const q=this.party[i]; if(q<0) continue;
       tot.set(q,(tot.get(q)||0)+1); if(this.minority[i]) mn.set(q,(mn.get(q)||0)+1); else { xs.set(q,(xs.get(q)||0)+this.xeno[i]); xm.set(q,(xm.get(q)||0)+1); } }
-    for(const p of this.parties){ if(p.id<0) continue; const t=tot.get(p.id)||0; if(t<8){ p._minImg=0; p._xenoImg=0; continue; }
+    for(const p of this.parties){ if(p.id<0) continue; const t=tot.get(p.id)||0; if(t<8){ p._minImg=0; p._xenoImg=0; p._xImgOk=false; continue; } p._xImgOk=(xm.get(p.id)||0)>=8;
       // '소수 집단의 당'인 정도 = 소수 시민 가운데 그 당 지지 비율 − 다수 시민 가운데 그 당 지지 비율(인종 격차). 미국 민주당은 오늘 0.5쯤
       const a=(mn.get(p.id)||0)/Math.max(1,AM), b=(t-(mn.get(p.id)||0))/Math.max(1,A-AM);
       p._minImg=+clamp(a-b,0,1).toFixed(4);
@@ -26188,9 +26614,15 @@ class Sim {
       // 우리 집단의 당(연결된 운명) + 집단 규범(같은 집단 대다수가 지지하는 당, 순응성이 클수록 세게 — 화이트와 레어드의 '흔들리지 않는 민주당원') + 덜 배타적인 쪽
       return K*(3.5*(p._minImg||0) + 2.4*g*(0.6+(this.conformity[i]||0.5)) - 5*Math.max(0,(p._xenoImg||0)-(this._xenoMin||0))); }
     if(p.minorityParty) return 0;   // 소수 집단 정당은 진영 규칙(10-camps.js)이 따로 본다
-    return -K*1.6*this.xeno[i]*(p._minImg||0); }
+    // 정서의 끼리끼리(29차) — 다수 시민은 지지자들의 정서가 나와 크게 다른 당을 꺼린다(0.15 넘는 차이부터). 짙은 쪽은 옅은 당을, 옅은 쪽은 짙은 당을.
+    //   1860 남부 백인에게 공화당(지지자 정서 0.5)은 노예제를 위협하는 '북부의 당'이었고, 1960~80년대엔 민주당 백인 지지자의 정서가 옅어질수록
+    //   남부 백인이 떠나고 공화당 백인 지지자의 정서는 짙어졌다(정렬, sorting). 소수 집단 지지 몫만 보던 예전 식으론 재정렬이 절반에서 멈췄다
+    const gap= p._xImgOk? Math.max(0, Math.abs(this.xeno[i]-(p._xenoImg||0))-0.15) : 0;
+    return -K*(1.6*this.xeno[i]*(p._minImg||0) + (this.tune.xenoSortK??1.4)*gap); }
+  // 다수 시민과 그 당 사이의 정서 갈등 크기(투표 효용의 벌점과 같은 크기, 0 이상). 일체감 전승과 교차 압력이 쓴다
+  _xenoConflict(i, p){ if(!p || p.id<0 || this.minority[i] || !this.xeno) return 0; return Math.max(0, -this._xenoU(i, p)); }
   // 투표 억압 — 그 지역 소수 시민의 투표 참여 배율
-  _xenoTurn(i){ if(!this._xenoReg || !this.minority[i]) return 1; const r=this.region[i], h=this._xenoReg[r]||0, t=clamp(((this._minReg||[])[r]||0)/0.15,0,1); return 1-0.85*clamp((h-0.55)/0.3,0,1)*t*(this._xenoInfo.law? 0.12 : 1); }   // 벽은 소수 집단이 많은 곳(15% 이상이면 온전히)에 선다 — 짐 크로는 흑인이 많은 남부의 장치였다   // 투표권법이 서면 벽은 거의 남지 않는다
+  _xenoTurn(i){ if(!this._xenoReg || !this.minority[i]) return 1; const r=this.region[i], h=this._xenoReg[r]||0, t=clamp(((this._minReg||[])[r]||0)/0.15,0,1); return 1-0.85*clamp((h-0.55)/0.3,0,1)*t*(this._xenoInfo.law? 0.12 : 1)*(this._reconOn && this._reconOn(r)? 0.1 : 1)*(this._stateWallF? this._stateWallF(r) : 1); }   // 투표 규칙은 주 법 — 주의회를 쥔 당의 정서만큼(30차)   // 재건 동안은 연방군이 지킨다(10-secede.js)   // 벽은 소수 집단이 많은 곳(15% 이상이면 온전히)에 선다 — 짐 크로는 흑인이 많은 남부의 장치였다   // 투표권법이 서면 벽은 거의 남지 않는다
   // 새 시민 — 부모(다수 집단이면)나 그 지역 다수의 정서를 옅게 물려받는다
   _xenoBirth(i, parent, reg){
     if(this.minority[i]){ this.xeno[i]=0.03*rnd(); return; }
@@ -26500,7 +26932,7 @@ class Sim {
     // 받아들이나 — 연방 권한이 약하고 군 영향력이 낮고 덩어리가 크면(평화적 해체: 1905 노르웨이, 1993 체코슬로바키아)
     const accept=clamp(0.5-(this.federalPower??0.5)*0.5-((this.milInfluence??30)/100)*0.6+share*0.5,0.02,0.6);
     if(rnd()<accept || !this.civilWarOn){
-      for(const r of B.out) this._secede(r); this._secAny=true; B.done=true;
+      for(const r of B.out) this._secede(r); this._secAny=true; B.done=true; this._splitNew(B.out.slice(), 'peace');
       this.pushNews(4,'sev3',`연방이 <b>${B.out.map(r=>REGION_NAMES[r]).join(', ')}</b>의 탈퇴를 받아들였다. 피 없는 분리`);
       this.chron(`평화적 분리: ${B.out.length}곳`); return; }
     // 내전
@@ -26520,6 +26952,86 @@ class Sim {
     this.pushNews(4,'sev3',`<b>내전</b>. 연방이 탈퇴를 인정하지 않는다. ${nm2.slice(0,4).join(', ')}${nm2.length>4? ` 등 ${nm2.length}곳` : ''}의 연합과 중앙군이 맞선다`);
     this.chron(`내전 발발: 탈퇴 ${nm2.length}곳 대 연방`);
     this.S.stability=clamp(this.S.stability-25,0,100); B.done=true;
+  }
+
+  // ════════ 재건 — 이긴 연방이 남부를 다시 짠다, 그리고 물러난다 ════════
+  // 1865~77. 해방된 사람들이 연방군의 보호 아래 처음 투표했고, 남부 주 의회에 흑인 의원 수백 명이 들어갔다. 1877년, 접전 대선(헤이스 대 틸든)의
+  // 타협으로 연방군이 물러나자 '구원자' 정부가 들어섰고, 한 세대 안에 인두세와 문맹 시험과 백색 예비선거의 벽이 섰다. 그 벽이 무너진 건 1965년이다.
+  // 일반 규칙: 탈퇴 내전에서 중앙이 이기면 그 덩어리가 '재건' 아래 들어간다.
+  //   재건 동안 그 지역의 투표 억압(10-xeno.js)은 거의 없다(연방군이 지킨다, 억압 × 0.1).
+  //   해마다 물러날 확률: 8년이 지나면 0.06, 전쟁 뒤 해가 갈수록 북부가 지친다(+0.015/년), 실업 8% 넘으면 +0.1(1873 공황),
+  //   직전 대선이 3%p 안 접전이었으면 +0.35(타협), 재건 지역의 정서가 아직 짙을수록 +(물러나라는 압력).
+  //   물러나면 억압이 정서만큼 돌아온다. 투표권법(나라 전체의 정서가 옅어질 때)이 다시 허물 때까지.
+  _reconStart(bloc){
+    if(!(this._xenoOn && this._xenoOn())) return;
+    this._recon={on:true, bloc:bloc.slice(), start:this.year()};
+    this.pushNews(4,'sev2',`<b>재건</b>. 연방군이 ${bloc.length}곳에 남는다. 해방된 ${this._xenoInfo.name} 시민이 처음으로 투표소에 들어간다`);
+    this.chron('재건 시작: 연방군 주둔, 해방민 투표');
+  }
+  _reconOn(r){ const R=this._recon; return !!(R && R.on && R.bloc.includes(r)); }
+  // 재건의 얼굴(30차) — 재건 지역 표 가운데 해방민(소수 집단) 표의 몫, 주의회가 켜져 있으면 그들이 민 당의 의석까지
+  _reconVoice(R){ let mv=0, all=0; for(let i=0;i<N;i++){ if(this.age[i]<18 || !R.bloc.includes(this.region[i]) || !this.canVote(i)) continue;
+      const w=this.minority[i]? this._xenoTurn(i) : 1; all+=w; if(this.minority[i]) mv+=w; }
+    let seats=0, T=0; if(this.localAssemblies) for(const r of R.bloc){ const a=this.localAssemblies[r]; if(!a || !a.seats) continue;
+      a.seats.forEach((v,id)=>{ T+=v; let m=0,n=0; for(let i=0;i<N;i+=2){ if(this.region[i]!==r || this.party[i]!==id || this.age[i]<18 || !this.canVote(i)) continue; const w=this.minority[i]? this._xenoTurn(i) : 1; n+=w; if(this.minority[i]) m+=w; } seats+=v*(n? m/n : 0); }); }   // 실제로 투표한 무게로
+    return {pct: all? mv/all*100 : 0, seats:Math.round(seats), T}; }
+  stepRecon(){
+    const R=this._recon; if(!R || this.tick%12!==0) return;
+    if(!R.on){ if(R.end!=null && !R.afterDone && this.year()-R.end>=10){ R.afterDone=true; const v=this._reconVoice(R); R.after=v;
+        this.chron(`재건 10년 뒤: ${this._xenoInfo.name} 표 몫 ${v.pct.toFixed(0)}%(재건 때 최고 ${(R.peak||0).toFixed(0)}%)${v.T? `, 주의회 ${v.seats}석/${v.T}석(최고 ${R.peakSeats||0}석)` : ''}`); }
+      return; }
+    { const v=this._reconVoice(R); if(v.pct>(R.peak||0)) R.peak=v.pct; if(v.seats>(R.peakSeats||0)) R.peakSeats=v.seats; }
+    const y=this.year()-R.start; if(y<8) return;
+    let xs=0, n=0; for(const r of R.bloc){ xs+=(this._xenoReg||[])[r]||0; n++; } const hx=n? xs/n : 0;
+    const PL=this.presLog||[], e=PL[0]; const close= e && e.shares && e.shares.length>1 && (e.shares[0].pct-e.shares[1].pct)<3 && this.year()-e.y<=1;
+    const p=0.06 + 0.015*(y-8) + ((this.S.unemployment||5)>8? 0.1 : 0) + (close? 0.35 : 0) + 0.2*clamp((hx-0.5)/0.3,0,1);
+    if(rnd()>=clamp(p,0,0.8)) return;
+    R.on=false; R.end=this.year(); const v0=this._reconVoice(R);
+    this.pushNews(4,'sev3',`<b>재건 끝</b>. 연방군이 물러난다${close? '. 접전 대선을 매듭지은 타협의 값이다' : ''}. ${R.bloc.length}곳의 ${this._xenoInfo.name} 유권자 앞에 다시 벽이 선다`);
+    this.chron(`재건 끝(${y}년 만): 연방군 철수${close? ', 대선 타협' : ''}. ${this._xenoInfo.name} 표 몫 ${v0.pct.toFixed(0)}%${v0.T? `, 주의회 ${v0.seats}석` : ''}`);
+  }
+
+  // ════════ 떨어져 나간 나라 ════════
+  // 독립한 덩어리는 화면에서 사라지지 않는다. 그 땅 사람들은 계속 살고, 늙고, 정당을 고른다(전국 표에만 안 들어간다).
+  //   이름: 지역 하나면 그 지역 이름 공화국, 여럿이면 첫 지역 이름 + '연합'.
+  //   4년마다 그 나라 안 선거(그 땅 성인의 정당 지지로) — 집권당이 정해진다.
+  //   재통합: 15년이 지나면 해마다 확률이 생긴다. 두 나라 사람들의 정당 지지가 닮을수록(겹침), 본국이 더 부유할수록, 떨어져 나간 쪽 정서가
+  //   본국과 비슷해질수록 오른다(1990 독일: 45년, 경제 격차와 동쪽의 변화). 한 번에 다 돌아오고, 의석도 돌아온다.
+  _splitNew(regions, how){
+    const L=this._splits||(this._splits=[]);
+    const name= regions.length===1? `${REGION_NAMES[regions[0]]} 공화국` : `${REGION_NAMES[regions[0]]} 연합`;
+    const S={name, regions:regions.slice(), born:this.year(), how, ruling:null, last:null};
+    L.push(S); this._splitElect(S, true);
+    this.chron(`${name} 수립(${regions.length}곳)`);
+  }
+  _splitPartyShares(regs){ const c=new Map(); let n=0; for(let i=0;i<N;i++){ if(this.age[i]<18 || !regs.includes(this.region[i]) || this.party[i]<0) continue; c.set(this.party[i],(c.get(this.party[i])||0)+1); n++; }
+    c.forEach((v,k)=>c.set(k,v/Math.max(1,n))); return c; }
+  _splitElect(S, first){
+    const c=this._splitPartyShares(S.regions), top=[...c].sort((a,b)=>b[1]-a[1])[0]; if(!top) return;
+    const p=this.parties.find(q=>q.id===top[0]); const nm= p? p.name : '무소속';
+    const changed= S.ruling!==nm; S.ruling=nm; S.last=this.year(); S.share=+(top[1]*100).toFixed(1);
+    if(!first && changed){ this.pushNews(2,'norm',`<b>${S.name}</b> 선거: ${nm} ${S.share}%로 집권`); }
+  }
+  stepSplitStates(){
+    const L=this._splits; if(!L || !L.length || this.tick%12!==0) return;
+    for(const S of L.slice()){
+      if(this.year()-S.last>=4) this._splitElect(S);
+      const age=this.year()-S.born; if(age<15) continue;
+      const rest=[]; for(let r=0;r<NREG;r++) if(!this.regionSeceded[r]) rest.push(r);
+      const A=this._splitPartyShares(S.regions), B=this._splitPartyShares(rest);
+      let ov=0; A.forEach((v,k)=>{ ov+=Math.min(v, B.get(k)||0); });   // 정당 지지의 겹침(0~1)
+      let wA=0,nA=0,wB=0,nB=0; for(let i=0;i<N;i+=3){ if(S.regions.includes(this.region[i])){ wA+=this.wealth[i]; nA++; } else if(!this.regionSeceded[this.region[i]]){ wB+=this.wealth[i]; nB++; } }
+      const gap=clamp((wB/Math.max(1,nB))/Math.max(0.05,wA/Math.max(1,nA))-1,0,1);
+      let xg=0; if(this._xenoReg){ let a=0,b=0; S.regions.forEach(r=>a+=this._xenoReg[r]||0); rest.forEach(r=>b+=this._xenoReg[r]||0); xg=Math.abs(a/Math.max(1,S.regions.length)-b/Math.max(1,rest.length)); }
+      const p=0.004 + 0.03*clamp((ov-0.4)/0.4,0,1) + 0.02*gap - 0.03*clamp(xg/0.3,0,1) + (['LIBDEM','FLAWED'].includes(this.regime)? 0.005 : -0.005);
+      if(rnd()>=clamp(p,0,0.08)) continue;
+      for(const r of S.regions){ this.regionSeceded[r]=0; this.secessionStage[r]=0; this.stateGrievance[r]=0.1;
+        this.con.lowerSeats+=((this._secSeatCut||{})[r]||0); if(this._secSeatCut) delete this._secSeatCut[r]; }
+      this._secAny=this.regionSeceded.some(Boolean);
+      L.splice(L.indexOf(S),1);
+      this.pushNews(4,'sev2',`<b>재통합</b>. ${S.name}, ${age}년 만에 돌아온다. 두 땅 사람들의 정당 지지가 ${(ov*100).toFixed(0)}% 겹친다`);
+      this.chron(`${S.name} 재통합(${age}년 만)`);
+    }
   }
   // ════════ 분열 출마 — 같은 간판, 두 날개 ════════
   // 한 당이 갈라졌는데 어느 쪽도 당을 떠나지 않는다. 둘 다 '우리가 진짜 ○○당'이라며 같은 간판을 걸고 따로 후보를 낸다.
@@ -26704,7 +27216,7 @@ class Sim {
       const Q=others.filter(p=>gov.has(p.id) && (p.support||0)>(w.support||0)).sort((x,y)=>this.partyDist(w.cent,x)-this.partyDist(w.cent,y))[0];
       if(Q && this.partyDist(w.cent,Q)<this.partyDist(w.cent,o2) && rnd()<0.25){ this._schismAbsorb(r, w, Q); return; } }
     // 고착 — 총선을 세 번 따로 치렀다
-    if((r.elec||0)>=3) this._schismHarden(r);
+    if((r.elec||0)>=3 && this.year()-(r.sinceY??0)>=8) this._schismHarden(r);   // 30차: 임기 2년인 나라에서 4년 만에 굳던 것 — 세 번, 그리고 8년
   }
   // 날개를 없애고 남은 쪽에 붙이는 공통 정리 — 의석·지지자·연정·연합 목록의 id를 옮긴다
   _schismFold(from, to, why){
@@ -27188,7 +27700,7 @@ class Sim {
       this.chron(`${nm} 독립투표 가결 (${pct.toFixed(0)}%)`);
       // 중앙 수용 여부
       if((this.milInfluence>30||this.federalPower<0.4) && this.civilWarOn && rnd()<0.55){ this._startCivilWar(r); }
-      else this._secede(r);
+      else { this._secede(r); if(this._splitNew) this._splitNew([r], 'vote'); }
     } else {
       this.pushNews(4,'sev2',`<b>${nm} 독립 부결</b> — 찬성 ${pct.toFixed(1)}%, 연방 잔류`);
       this.chron(`${nm} 독립투표 부결 (${pct.toFixed(0)}%)`);
@@ -27204,14 +27716,15 @@ class Sim {
     const nm=REGION_NAMES[r];
     // 인구 비중만큼 의석 축소
     let cnt=0; for(let i=0;i<N;i++) if(this.region[i]===r) cnt++;
-    const share=cnt/N;
+    const share=cnt/N, ls0=this.con.lowerSeats;
     this.con.lowerSeats=Math.max(50, Math.round(this.con.lowerSeats*(1-share)));
+    (this._secSeatCut||(this._secSeatCut={}))[r]=ls0-this.con.lowerSeats;   // 재통합 때 돌려준다
     this.S.economy*=(1-share*0.9);
     // 지역 정당 정리
     for(const p of this.parties){ if(p.sepRegion===r){ p.support=0; p.seats=0; } }
     // 주지사·지방의회 제거
     if(this.governors) this.governors[r]=null;
-    if(this.localAssemblies) this.localAssemblies=this.localAssemblies.filter(a=>a.region!==r);
+    if(this.localAssemblies && this.localAssemblies[r]) this.localAssemblies[r]=null;   // 자리를 비운다(30차: 예전엔 목록에서 빼서 뒤 지역들의 번호가 한 칸씩 밀렸다)
     this.pushNews(4,'sev3',`<b>${nm} 독립</b> — 연방에서 분리, 의석 ${this.con.lowerSeats}석으로 축소`);
     this.chron(`${nm} 독립 — 국가 분열`);
     this.S.stability=clamp(this.S.stability-20,0,100);
@@ -27258,15 +27771,16 @@ class Sim {
       // 탈퇴 연합이 지키려던 제도가 무너진다 — 무권 신분 해방(1865 수정헌법 13조)
       if(W.kind==='secede' && this.estateOn && this.estate){ let k=0; for(let i=0;i<N;i++) if(this.estate[i]===4){ this.estate[i]=3; k++; }
         if(k){ if(this.estateMode==='serf'||this.estateMode==='caste') this.estateMode='census'; this.suffrageCut=Math.min(this.suffrageCut??0.35, 0.2);
-          this.pushNews(4,'sev2',`<b>${this.estName? this.estName(4) : '무권 신분'} 해방</b>. 승리한 연방이 탈퇴 연합이 지키려던 제도를 없앤다`); this.chron('무권 신분 해방(내전 뒤)'); } }
+          this.pushNews(4,'sev2',`<b>${this.estName? this.estName(4) : '무권 신분'} 해방</b>. 승리한 연방이 탈퇴 연합이 지키려던 제도를 없앤다`); this.chron('무권 신분 해방(내전 뒤)'); }
+        if(this._reconStart) this._reconStart([...RS]); }   // 재건(10-secede.js)
     } else if(rebel>central*1.15){
       this.pushNews(4,'sev3',`<b>내전 종결</b>. ${nm} 분리군 승리, 독립 달성`);
       this.chron(`${nm} 내전, 분리 성공`);
-      for(const q of RS) this._secede(q); this._secAny=true;
+      for(const q of RS) this._secede(q); this._secAny=true; if(this._splitNew) this._splitNew([...RS], 'war');
     } else {
       this.pushNews(4,'sev3',`<b>내전 교착</b>. ${nm} 사실상 분단 상태로 고착`);
       this.chron(`${nm} 분단 고착`);
-      for(const q of RS) this._secede(q); this._secAny=true;
+      for(const q of RS) this._secede(q); this._secAny=true; if(this._splitNew) this._splitNew([...RS], 'stalemate');
     }
     this.civilWar=null;
   }
@@ -27274,8 +27788,9 @@ class Sim {
     let s=0,n=0; for(let i=0;i<N;i+=4){ if(this.region[i]===r){s+=this.tribalism[i];n++;} }
     return n? s/n : 0.5;
   }
-  _runGovernorElections(){
+  _runGovernorElections(only){
     if(!this.localGovOn) return;
+    if(this._localExecParl && this._localExecParl()){ this.lastLocalElec=this.tick; if(!this.localAssemblies || !this.localAssemblies.some(Boolean)){ this._runLocalAssemblies(only); return; } for(let r=0;r<NREG;r++) if(!only || only.has(r)) this._formStateGov(r); return; }   // 의원내각제형: 주의회가 세운다
     // 주별 정당 득표 집계
     const cnt=Array.from({length:NREG},()=>new Map());
     const tot=new Array(NREG).fill(0);
@@ -27285,6 +27800,7 @@ class Sim {
     const next=[];
     let flips=0;
     for(let r=0;r<NREG;r++){
+      if(only && !only.has(r)){ next.push(prev[r]||null); continue; }   // 이번에 선거가 없는 주(엇갈린 주기)
       // 지역 고유 표심으로 대체 — 현직 프리미엄·인물·중앙 심판·지역 현안이 반영된다
       const localW = this.localVoteWeights? this.localVoteWeights(r) : null;
       const arr=[...((localW&&localW.size)? localW : cnt[r]).entries()].sort((a,b)=>b[1]-a[1]);
@@ -27301,6 +27817,8 @@ class Sim {
         leader=this._pickGovernor(win, r);
         if(old && old.partyID!==winId) flips++;
       }
+      // 일당 주 — 본선이 아니라 그 당 경선이 주지사를 정한다(30차)
+      if(this._stateOneParty && this._stateOneParty(r)===winId){ const pl=this._statePrimary(win, r, old); if(pl) leader=pl; }
       if(leader){ leader.office='gov'; leader.govReg=r; if(!leader.peakOffice||leader.peakOffice==='leader')leader.peakOffice=leader.peakOffice==='pres'||leader.peakOffice==='pm'?leader.peakOffice:'gov'; }
       next.push({ region:r, partyID:winId, color:win.color, pname:win.name, leader, since:this.year(), margin });
     }
@@ -27310,13 +27828,15 @@ class Sim {
     this.governors=next;
     this.lastLocalElec=this.tick;
     if(!this.localAssemblies||!this.localAssemblies.length) this._runLocalAssemblies();  // 최초 1회 동시
-    if(flips>0) this.pushNews(2,'norm',`<b>지방선거</b> — ${NREG}개 주 중 ${flips}곳에서 주지사 교체`);
-    else this.pushNews(1,'norm','지방선거 — 주지사 선출 완료');
+    const nOn= only? only.size : NREG;
+    if(flips>0) this.pushNews(2,'norm',`<b>지방선거</b>. ${nOn}개 주 가운데 ${flips}곳에서 주지사 교체`);
+    else this.pushNews(1,'norm',`지방선거. ${nOn}개 주 주지사 선출`);
     this.chron(`지방선거: ${flips}개 주 정권 교체`);
   }
   // 지방의회 선거 (주지사와 어긋난 주기 → 여소야대 발생)
-  _runLocalAssemblies(){
+  _runLocalAssemblies(only){
     if(!this.localGovOn) return;
+    const SYS=this._localSys? this._localSys() : 'PR', VL=Array.from({length:NREG},()=>[]), conc=!!this._locConcurrent;
     // ── 지방의회 표심 ──
     // 인위적 노이즈가 아니라 실제 정치 요인으로 지역 편차를 만든다.
     //   ① 정권 심판론 — 중앙 정권 평가가 지방선거에 반영된다(중간평가)
@@ -27329,6 +27849,7 @@ class Sim {
     for(let i=0;i<N;i++){
       if(this.age[i]<this.con.voteAge||this.party[i]<0||!this.canVoteLocal(i)) continue;
       const r=this.region[i], pid=this.party[i];
+      if(only && !only.has(r)) continue;
       const p=this.parties.find(q=>q.id===pid);
       let v=1;
       if(p){
@@ -27365,7 +27886,11 @@ class Sim {
           v *= 1 + (0.08+perf*0.10)*(yrs>12? 0.4 : 1);
         }
       }
-      cnt[r].set(pid,(cnt[r].get(pid)||0)+Math.max(0.05,v));
+      // 총선과 같은 날이면 지방 요인이 절반으로 준다(위 선거의 바람, 동반 효과). 따로 치르면 투표하는 사람이 다르다(관심 높은 사람, 노년층)
+      if(conc) v=1+(v-1)*0.5;
+      v=Math.max(0.05,v)*(this._localTurnW? this._localTurnW(i) : 1);
+      cnt[r].set(pid,(cnt[r].get(pid)||0)+v);
+      if(SYS!=='PR'){ const nb=this.nbhd && this.nbhd[i]===this.nbhd[i]? this.nbhd[i] : (this.wealth[i]||0)+0.5*(this.education[i]||0); VL[r].push({k:nb, pid, v}); }
     }
     const assemblies=[];
     // ── 인구 비례 정수 ──
@@ -27381,7 +27906,9 @@ class Sim {
       const n=Math.round(avgN*(0.40+share*0.60));
       seatsByReg.push(clamp(n, Math.max(7,Math.round(avgN*0.35)), Math.round(avgN*2.0)));
     }
+    const prevA=this.localAssemblies||[];
     for(let r=0;r<NREG;r++){
+      if((only && !only.has(r)) || (this.regionSeceded && this.regionSeceded[r])){ assemblies.push(prevA[r]||null); continue; }
       const seatsN=seatsByReg[r];
       // 편차는 위의 정치 요인이 만든다. 개표 불확실성만 소폭 남긴다.
       const arr=[...cnt[r].entries()].filter(([id])=>id>=0)
@@ -27390,18 +27917,15 @@ class Sim {
       if(!arr.length){
         for(const p of this.parties){ if(p.id>=0 && (p.support||0)>0.01) arr.push([p.id, p.support]); }
       }
-      const seatMap=new Map();
-      if(arr.length){
-        const tv=arr.reduce((a,x)=>a+x[1],0)||1;
-        let used=0; const rema=[];
-        for(const [id,v] of arr){ const q=v/tv*seatsN, fl=Math.floor(q); if(fl>0)seatMap.set(id,fl); used+=fl; rema.push([id,q-fl]); }
-        rema.sort((a,b)=>b[1]-a[1]);
-        for(let k=0; used<seatsN && rema.length; k=(k+1)%rema.length){ const id=rema[k][0]; seatMap.set(id,(seatMap.get(id)||0)+1); used++; }
-      }
-      assemblies.push({ region:r, seats:seatMap });
+      let seatMap;
+      if(SYS==='FPTP' && VL[r].length>=4) seatMap=this._localFPTP(VL[r], seatsN);
+      else if(SYS==='MMP' && VL[r].length>=4) seatMap=this._localMMP(VL[r], arr, seatsN);
+      else seatMap=this._localPR(this._localThr(arr), seatsN);
+      assemblies.push({ region:r, seats:seatMap, sys:SYS, y:this.year() });
     }
     this.localAssemblies=assemblies;
     this.lastAssemElec=this.tick;
+    for(let r=0;r<NREG;r++) if(!only || only.has(r)){ if(this._stateDomUpdate) this._stateDomUpdate(r); if(this._localExecParl && this._localExecParl()) this._formStateGov(r); }
   }
   // 전국 지방의회 총 의석 (정당별)
   localAssemblyTotals(){
@@ -37194,8 +37718,13 @@ Object.assign(UI, {
     const D = s.regionDossier? s.regionDossier(r) : null;
     let html=`<div style="font-size:12px;line-height:1.9;color:var(--tx2)">
       <b style="color:var(--tx)">${REGION_NAMES[r]}</b><br>
-      산업 ${INDUSTRY_LABEL[RT.ind]} · 도시화 ${(RT.urban*100|0)}% · 인구가중 ${RT.popW}<br>
+      산업 ${INDUSTRY_LABEL[RT.ind]} · 도시화 ${(RT.urban*100|0)}% · 인구가중 ${(+RT.popW).toFixed(2)}<br>
       정당 지지: ${supp||'—'}</div>`;
+    // 떨어져 나간 나라(30차)
+    if(s.regionSeceded && s.regionSeceded[r]){ const SP=(s._splits||[]).find(x=>x.regions.includes(r));
+      html+=`<div style="margin-top:10px;padding:8px 10px;border:1px solid rgba(255,120,140,0.3);border-radius:6px;font-size:11.5px;color:var(--tx2)">
+        ${SP? `<b style="color:var(--tx)">${SP.name}</b> 소속. 독립 ${s.year()-SP.born}년째${SP.regions.length>1? `, ${SP.regions.length}개 지역` : ''}<br>집권 <b>${SP.ruling||'—'}</b>${SP.share? ` ${SP.share}%` : ''}(${SP.last}년 선거)${s.year()-SP.born<15? `<br><span class="mut10">재통합 논의는 독립 15년 뒤부터</span>` : ''}` : '연방을 떠난 지역이다'}
+        <div class="mut10" style="margin-top:3px">이 땅의 표는 본국 선거에 들어가지 않는다</div></div>`; }
     if(g){
       const gv=s.stateGrievance?s.stateGrievance[r]:0;
       const grTx = gv>0.72?`<span style="color:#ff6262"> · 분리 압력 ${(gv*100|0)}%</span>`: gv>0.4?`<span style="color:var(--am)"> · 중앙 불만 ${(gv*100|0)}%</span>`:'';
@@ -37247,12 +37776,26 @@ Object.assign(UI, {
           <span class="mono3">${n}</span></div>`; }).join('');
       const gs=g?(a.seats.get(g.partyID)||0):0;
       const divided=g&&gs<=total*0.5;
+      const SYSN={FPTP:'소선거구', PR:'비례대표', MMP:'연동형'}, tp=s._trifecta? s._trifecta(r) : null, one=s._stateOneParty? s._stateOneParty(r) : null;
+      const tags=[a.sys? SYSN[a.sys]||a.sys : null, tp!=null? `<span style="color:var(--am)">${(s.parties.find(q=>q.id===tp)||{}).name||''} 트라이펙타</span>` : null,
+        one!=null? '<span style="color:#ff8c8c">일당 주</span>' : null, g&&g.coalition&&g.coalition.length>1? '연정 '+g.coalition.map(id=>(s.parties.find(q=>q.id===id)||{}).name||'?').join('+') : null].filter(Boolean).join(' · ');
       html+=`<div style="margin-top:12px;border-top:1px solid rgba(130,170,255,0.12);padding-top:10px">
         <div style="font-size:10.5px;color:var(--tx3);letter-spacing:1px;margin-bottom:6px">지방의회 (${total}석)${divided?' <span style="color:var(--am)">· 여소야대</span>':''}</div>
+        ${this._miniHemi? this._miniHemi(a.seats, s) : ''}
+        ${tags? `<div style="font-size:10.5px;color:var(--tx3);margin:4px 0 6px">${tags}</div>` : ''}
         ${rows}</div>`;
     }
     this._modal(REGION_NAMES[r], html);
   },
+    // 작은 반원 의석도(30차) — 왼쪽부터 이념 순서
+    _miniHemi(seats, s){ const L=[...seats.entries()].filter(([,n])=>n>0).map(([id,n])=>({id,n,p:s.parties.find(q=>q.id===id)})).sort((a,b)=>(a.p? s.lr(a.p.cent) : 0)-(b.p? s.lr(b.p.cent) : 0));
+      const T=L.reduce((a,x)=>a+x.n,0); if(!T) return ''; const W=220, H=118, cx=W/2, cy=H-6, rows=Math.max(3,Math.min(8,Math.ceil(Math.sqrt(T/4)))), R0=40, R1=104;
+      const pts=[]; let per=[]; let tot=0; for(let k=0;k<rows;k++){ const rr=R0+(R1-R0)*k/Math.max(1,rows-1); per.push(rr); tot+=rr; }
+      const cnt=per.map(rr=>Math.round(T*rr/tot)); let d=T-cnt.reduce((a,b)=>a+b,0); cnt[cnt.length-1]+=d;
+      per.forEach((rr,k)=>{ const n=cnt[k]; for(let j=0;j<n;j++){ const th=Math.PI*(n>1? j/(n-1) : 0.5); pts.push({a:th, x:cx-rr*Math.cos(th), y:cy-rr*Math.sin(th)}); } });
+      pts.sort((u,v)=>u.a-v.a); const col=[]; for(const x of L) for(let j=0;j<x.n;j++) col.push(x.p? x.p.color : '#888');
+      const r=Math.max(1.6, Math.min(4.2, 300/Math.max(30,T)));
+      return `<svg viewBox="0 0 ${W} ${H}" width="100%" style="max-width:260px;display:block;margin:2px auto">${pts.map((q,k)=>`<circle cx="${q.x.toFixed(1)}" cy="${q.y.toFixed(1)}" r="${r.toFixed(1)}" fill="${col[k]||'#888'}"/>`).join('')}</svg>`; },
     renderGovPanel(){
     const s=this.sim, host=$('#govPanel'); if(!host)return;
     if($('#localGovTog'))$('#localGovTog').checked=s.localGovOn;
@@ -37360,6 +37903,23 @@ Object.assign(UI, {
         const p=s.parties.find(q=>q.id===id);
         return `<div class="lgRow"><div class="pdot" style="background:${p?p.color:'#888'}"></div>${p?p.name:'?'}<b>${n}주 다수</b></div>`;
       }).join('')||'<div class="muted">지방의회 없음</div>';
+      return;
+    }
+    // ── 주 권력(30차) — 주지사와 주의회 과반을 같은 당이 쥔 주(트라이펙타), 갈린 주, 일당 주, 떨어져 나간 나라 ──
+    if(mode==='tri' && s.localGovOn){
+      const agg=new Map(); let split=0, gone=0;
+      for(let r=0;r<NREG;r++){ const el=$('#reg'+r); if(!el) continue; const t=el.querySelector('title');
+        if(s.regionSeceded && s.regionSeceded[r]){ const S=(s._splits||[]).find(x=>x.regions.includes(r)); el.setAttribute('fill','#5a2a3a'); el.setAttribute('fill-opacity','0.75'); gone++;
+          if(t) t.textContent=`${REGION_NAMES[r]} — ${S? S.name+'(독립 '+(s.year()-S.born)+'년째, 집권 '+S.ruling+')' : '연방을 떠났다'}`; continue; }
+        const tp=s._trifecta? s._trifecta(r) : null, one=s._stateOneParty? s._stateOneParty(r) : null, p=tp!=null? s.parties.find(q=>q.id===tp) : null;
+        if(p){ el.setAttribute('fill',p.color); el.setAttribute('fill-opacity', one===tp? '0.9' : '0.6'); agg.set(tp,(agg.get(tp)||0)+1);
+          if(t) t.textContent=`${REGION_NAMES[r]} — ${p.name} 트라이펙타${one===tp? ' · 일당 주' : ''}`; }
+        else { el.setAttribute('fill','rgba(170,180,200,0.35)'); el.setAttribute('fill-opacity','1'); split++; if(t) t.textContent=`${REGION_NAMES[r]} — 갈린 주 정부(주지사와 주의회가 다른 당이거나 과반 없음)`; } }
+      $('#mapLegend').innerHTML=[...agg.entries()].sort((a,b)=>b[1]-a[1]).map(([id,n])=>{ const p=s.parties.find(q=>q.id===id);
+          return `<div class="lgRow"><div class="pdot" style="background:${p?p.color:'#888'}"></div>${p?p.name:'?'}<b>${n}개 주</b></div>`; }).join('')
+        +`<div class="lgRow"><div class="pdot" style="background:rgba(170,180,200,0.6)"></div>갈린 주<b>${split}</b></div>`
+        +(gone? `<div class="lgRow"><div class="pdot" style="background:#5a2a3a"></div>떨어져 나감<b>${gone}</b></div>` : '')
+        +'<div class="mut10" style="margin-top:3px">진한 색은 일당 주(주의회 3분의 2를 두 번 넘게)</div>';
       return;
     }
     // ── 신분 분포(하층 비율) ──
