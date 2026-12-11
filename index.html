@@ -13971,6 +13971,38 @@ class Sim {
     return out.slice(0, Math.max(0, limit|0));
   }
 
+  // 특수 의석의 출처(36차). from: 'split'(지역구와 비례에서 크기대로, 기본) · 'dist' · 'prop' · 'add'(정원 밖)
+  static SEAT_FROM=[['split','지역구와 비례에서 나눠'],['dist','지역구에서'],['prop','비례에서'],['add','정원 밖에 더해']];
+  _specialList(sys){ const T=sys.tier||{}, A=sys.adj||{};
+    return [{key:'reserved', name:'유보', n:A.reserved||0, from:A.reservedFrom||'split'},
+            {key:'diaspora', name:'재외', n:T.diaspora||0, from:T.diasporaFrom||'split'},
+            {key:'functional', name:'기능별', n:T.functional||0, from:T.functionalFrom||'split'}].filter(x=>x.n>0); }
+  _specialCarve(sys, d, p){
+    const L=this._specialList(sys), out={d, p, rows:[], add:0};
+    for(const x of L){ let fd=0, fp=0;
+      if(x.from==='add'){ out.add+=x.n; out.rows.push({...x, fd:0, fp:0}); continue; }
+      if(x.from==='dist'){ fd=Math.min(x.n, out.d); fp=Math.min(x.n-fd, out.p); }
+      else if(x.from==='prop'){ fp=Math.min(x.n, out.p); fd=Math.min(x.n-fp, out.d); }
+      else { const tot=out.d+out.p||1; fd=Math.min(out.d, Math.round(x.n*out.d/tot)); fp=Math.min(out.p, x.n-fd); }
+      out.d-=fd; out.p-=fp; out.rows.push({...x, fd, fp}); }
+    return out;
+  }
+
+  // 법률상 의석 구성(36차) — 헌법 에디터, 제도 설명 줄, 선거 기록이 같은 계산을 쓴다
+  seatBudget(sys, T){
+    sys=this._fillSystem(sys||this.readSystem()); T=T||this.con.lowerSeats;
+    let d,p; if(sys.tier.mode==='district'){ d=T; p=0; } else if(sys.tier.mode==='proportional'){ d=0; p=T; }
+    else { d=Math.round(T*clamp(sys.tier.districtShare,0,1)); p=T-d; }
+    const C=this._specialCarve(sys,d,p);
+    return {T, dist:C.d, prop:C.p, rows:C.rows, add:C.add, total:T+C.add};
+  }
+  static fromTxt(x){ if(x.from==='add') return '정원 밖'; if(x.from==='dist') return '지역구에서'; if(x.from==='prop') return '비례에서';
+    return x.fd&&x.fp? `지역구 ${x.fd}, 비례 ${x.fp}에서` : x.fd? '지역구에서' : '비례에서'; }
+  seatBudgetText(B, html){ const b=t=>html? `<b>${t}</b>` : t;
+    const parts=[]; if(B.dist) parts.push(`지역구 ${b(B.dist)}`); if(B.prop) parts.push(`비례 ${b(B.prop)}`);
+    for(const x of B.rows) parts.push(`${x.name} ${b(x.n)}(${Sim.fromTxt(x)})`);
+    return (B.add? `정원 ${B.T} + 정원 밖 ${B.add} = ${b(B.total+'석')}: ` : `${b(B.T+'석')} = `)+parts.join(' + '); }
+
   // ════════ 통합 파이프라인 ════════
   // 부품을 엮어 개표한다. 기존 _runLower와 병행 운영하며, 검증 후 전환한다.
   runElectionPipeline(sys, opts){
@@ -13988,6 +14020,10 @@ class Sim {
       dSeats=Math.round(T*clamp(sys.tier.districtShare,0,1));
       pSeats=T-dSeats;
     }
+    // 특수 의석(유보·재외·기능별)을 어느 층위에서 떼는가(36차) — 정원 안 지역구 / 정원 안 비례 / 둘에서 나눠 / 정원 밖 추가.
+    // 예전엔 일반 배분을 다 끝낸 뒤 정당 몫대로 회수해, 지역구에서 온 건지 비례에서 온 건지 어디에도 드러나지 않았다
+    const SPC=this._specialCarve(sys, dSeats, pSeats); dSeats=SPC.d; pSeats=SPC.p; R.special=SPC;
+    const Tgen=dSeats+pSeats;   // 일반 의석(연동형 목표치의 기준)
     // 석패율 의석은 비례에서 떼어낸다
     let blSeats=0;
     // 석패율은 지역구가 있어야 의미가 있다 (구제할 낙선자가 존재해야 한다)
@@ -14052,7 +14088,7 @@ class Sim {
 
     // ── 층위 3: 비례 배분 ── (반사실 계산도 같은 함수를 쓴다)
     R.distSeatsBy=new Map(R.seatsBy);                    // 지역구 의석만 — 반사실 계산의 출발점
-    if(pSeats>0) this._propTier(R, sys, T, pSeats);
+    if(pSeats>0) this._propTier(R, sys, Tgen, pSeats);
     R.propSeatsBy=new Map(R.seatsBy);                    // 지역구+비례 — 보너스·석패율 등 뒤 단계 전
 
     // 종파 쿼터 보정 (레바논형) — sectOn일 때만 작동한다
@@ -14065,7 +14101,7 @@ class Sim {
     // 정원 안에서 배분해야 하므로 일반 의석에서 그만큼 회수한다.
     {
       const T4=sys.tier||{}, A4=sys.adj||{};
-      const extraN=(T4.diaspora||0)+(T4.functional||0);
+      const extraN=0;   // 36차: 층위에서 미리 떼므로(_specialCarve) 배분 뒤 회수는 하지 않는다
       if(extraN>0){
         const ent=[...R.seatsBy.entries()];
         const sum=ent.reduce((x,[,v])=>x+v,0)||1;
@@ -14092,7 +14128,7 @@ class Sim {
           for(const r of F2.rows) R.seatsBy.set(r.pid,(R.seatsBy.get(r.pid)||0)+r.seats); }
       }
       if(A4.reserved>0 && this.applyReservedSeats){
-        const RS=this.applyReservedSeats(R.seatsBy, T, sys);
+        const RS=this.applyReservedSeats(R.seatsBy, T, sys, true);
         if(RS){ this._lastReserved=RS; R.reserved=RS; }
       }
     }
@@ -14365,7 +14401,7 @@ class Sim {
   _runLowerPipeline(){
     const C=this.con, T=C.lowerSeats;
     const sys=this.readSystem();
-    for(const p of this.parties){ p.prevSeats=p.seats||0; p.seats=0; p.dSeats=0; p.pSeats=0; }
+    for(const p of this.parties){ p.prevSeats=p.seats||0; p.seats=0; p.dSeats=0; p.pSeats=0; p.xSeats=0; }
     // 지역 인물(무소속)의 재직 표시도 총선마다 지운다 — 당선자만 다시 켜진다. 지역구가 없는 제도(순수 비례)로 개헌되면
     // 지역 인물 처리 단계를 건너뛰어, 옛 의회의 재직 표시가 남아 '의석 없는 무소속 재직'이 됐다
     if(this.notables) for(const n of this.notables) n.seated=false;
@@ -14379,12 +14415,14 @@ class Sim {
     const dTot=R.distSeats||0, pTot=R.propSeats||0;
     const dWon=new Map();
     for(const d of (R.districtResults||[])){ const sm=d.seats||(d.win!=null? {[d.win]:1} : {}); for(const k in sm){ const id=+k; dWon.set(id,(dWon.get(id)||0)+(sm[k]||0)); } }
+    // 특수 의석(유보·재외·기능별)은 비례로 세지 않는다(36차) — 예전엔 '지역구가 아니면 비례'라 비례 칸에 섞였다
+    const xBy=new Map(); for(const B of [R.reserved, R.diaspora, R.functional]) if(B && B.rows) for(const r of B.rows) if(r.pid!=null) xBy.set(r.pid,(xBy.get(r.pid)||0)+(r.seats||0));
     R.seatsBy.forEach((n,id)=>{
       const p=this.parties.find(q=>q.id===id); if(!p) return;
       p.seats+=n;
-      const dPart=Math.min(n, dWon.get(id)||0);
+      const dPart=Math.min(n, dWon.get(id)||0), xPart=Math.min(n-dPart, xBy.get(id)||0);
       // 무소속(−2)은 개표 도중에 만들어져 초기화를 거치지 않는다 — undefined+1=NaN 방지
-      p.dSeats=(p.dSeats||0)+dPart; p.pSeats=(p.pSeats||0)+n-dPart;
+      p.dSeats=(p.dSeats||0)+dPart; p.xSeats=(p.xSeats||0)+xPart; p.pSeats=(p.pSeats||0)+n-dPart-xPart;
     });
     this.districtResults=R.districtResults||[];
     this._sysLastRun=R;
@@ -16853,23 +16891,23 @@ class Sim {
 
   // ── ② 집단 유보의석 (르완다·인도·볼리비아) ──
   // 대표성 격차를 제도로 강제한다. 자연 발생에 맡기지 않는 유일한 방법.
-  applyReservedSeats(seatsBy, total, sys){
+  applyReservedSeats(seatsBy, total, sys, carved){
     const a=(sys&&sys.adj)||{};
     const n=a.reserved||0;
     if(n<=0) return null;
     // 유보 대상 — 대표성이 가장 낮은 집단을 고른다
     const groups=this.reservedGroups? this.reservedGroups() : null;
     if(!groups || !groups.length) return null;
-    // 유보분만큼 일반 의석에서 회수
-    let pool=0;
+    // 유보분만큼 일반 의석에서 회수 — 36차부터 파이프라인은 층위에서 미리 떼므로(carved) 회수하지 않는다
+    let pool= carved? n : 0;
     const ent=[...seatsBy.entries()].sort((x,y)=>y[1]-x[1]);
     const sum=ent.reduce((x,[,v])=>x+v,0)||1;
-    for(const [id,v] of ent){
+    if(!carved) for(const [id,v] of ent){
       const cut=Math.min(v, Math.round(n*v/sum));
       seatsBy.set(id, v-cut); pool+=cut;
     }
     let k=0;
-    while(pool<n && k<ent.length*3){
+    while(!carved && pool<n && k<ent.length*3){
       const [id]=ent[k%ent.length]; const cur=seatsBy.get(id)||0;
       if(cur>0){ seatsBy.set(id,cur-1); pool++; }
       k++;
@@ -23421,7 +23459,8 @@ class Sim {
             if(n<3) continue;
             out.push([r, n, [...c.entries()].sort((a,b)=>b[1]-a[1]).slice(0,6).map(([id,v])=>[id, Math.round(v/n*1000)/10])]); }
           return out; })(),
-        dTotal:this.parties.reduce((a,p)=>a+p.dSeats,0), pTotal:this.parties.reduce((a,p)=>a+p.pSeats,0),
+        dTotal:this.parties.reduce((a,p)=>a+p.dSeats,0), pTotal:this.parties.reduce((a,p)=>a+p.pSeats,0), cap:C.lowerSeats,   // 35차: 그때 정원(초과·보정 의석을 따로 보이려고)
+        special:(this._sysLastRun&&this._sysLastRun.special&&this._sysLastRun.special.rows.length)? this._sysLastRun.special.rows.map(x=>({name:x.name, n:x.n, from:x.from, fd:x.fd, fp:x.fp})) : null,   // 36차: 특수 의석과 출처
         total:T, pres:(this._presRec && this._presRecTick===this.tick)? this._presRec : null,   // 같은 날 치른 대선만 — 지난 단독 대선 기록이 따라붙지 않게
         multiNom:this._mnStats||null, slates:(this._lastSlate||[]).slice(0,6),
         poll:this.lastPoll? this.lastPoll.vals.map(v=>({id:v.id,v:v.v})):null,
@@ -23439,7 +23478,7 @@ class Sim {
             else if(prev==null){ prev=0; kind= lastE? 'new' : 'first'; }
             // 임기 중 흡수한 당의 직전 총선 의석도 더해야 증감이 맞는다
             if(p.absorbed) for(const a of p.absorbed) if(a.y>=lastY && a.id!=null) prev+=lastM.get(a.id)||0;
-            return {id:p.id,name:p.name,color:p.color,seats:p.seats,dSeats:p.dSeats,pSeats:p.pSeats,
+            return {id:p.id,name:p.name,color:p.color,seats:p.seats,dSeats:p.dSeats,pSeats:p.pSeats,xSeats:p.xSeats||0,
                     prev, pre:p.prevSeats||0, kind, votes:(votes.get(p.id)||0)/Math.max(cast,1)*100, lr:this.lr(p.cent)}; });
         })(),
         senate: C.senate!=='NONE'? this.senate.map(s=>{const p=this.parties.find(q=>q.id===s.id);
@@ -27815,8 +27854,30 @@ class Sim {
   _gcLowerRep(CR){ let s=0, n=0; for(let i=0;i<N;i+=2){ if(this.age[i]<18 || !this._gcMember(i,CR)) continue; n++; s+= this.canVote(i)? Math.min(1, this.voteWeight? this.voteWeight(i) : 1) : 0; }
     if(this.con.groupCh==='colony' && this.con.apportW) s*=0;   // 의석이 없는 지역이면 표가 있어도 대표되지 않는다
     return n? s/n : 0; }
+  // 뽑을 사람이 있나(37차) — 예전엔 식민지나 소수 집단이 정해지지 않은 판에서 켜면 원이 생기지 않고 화면에서도 조용히 사라졌다
+  _gcEnsure(){
+    if(!this._gcOn()) return;
+    // 소수 집단원인데 프리셋에 소수 집단 자료가 없으면 하나 만든다 — 인구 10%, 가장 작은 지역 두 곳에 몰리게(남아공 컬러드는 케이프에 몰려 있었다)
+    if(this.con.groupCh==='minority' && !(this.minority && this.minority.length===N)){
+      const pop=new Array(NREG).fill(0); for(let i=0;i<N;i++) pop[this.region[i]]++;
+      const order=[...pop.keys()].filter(r=>pop[r]>0 && REGION_NAMES[r]).sort((a,b)=>pop[a]-pop[b]).slice(0,2), reg={};
+      for(const r of order) reg[REGION_NAMES[r]]=0.45;
+      this._seedMinority({minority:{share:0.1, name:this.con.groupName? this.con.groupName.replace(/원$/,'') : '소수 집단', reg, excl:0.5}});
+      this._minGenerated=true;
+      this.pushNews(2,'norm',`<b>${this._gcName()}</b>을 뽑을 소수 집단을 정했다. 인구의 10%, ${order.map(r=>REGION_NAMES[r]).join('과 ')}에 몰려 산다`);
+    }
+  }
+  gcStatus(){
+    if(!this._gcOn()) return {on:false};
+    const CR=this._gcColonyR(), va=this.con.voteAge??18; let n=0, tot=0;
+    for(let i=0;i<N;i++){ if(this.age[i]<va) continue; tot++; if(this._gcMember(i,CR)) n++; }
+    const reason= n>=10? null : this.con.groupCh==='colony'? 'noColony' : 'noMinority';
+    return {on:true, chamber:this.groupChamber||null, members:n, share:n/Math.max(1,tot), reason,
+      colonies:this.con.groupCh==='colony'? REGION_NAMES.filter((nm,r)=>CR[r]) : null};
+  }
   _gcElect(){
     if(!this._gcOn()) return null;
+    this._gcEnsure();
     const CR=this._gcColonyR(), seats=Math.max(10, this.con.groupSeats||60), va=this.con.voteAge??18;
     const rep=this._gcLowerRep(CR), L=this._gcPowerW()*(0.75+0.25*rep);
     const votes=new Map(); let adults=0, cast=0;
@@ -30332,7 +30393,10 @@ const UI={
           this.sim.govForm=this._draftForm; this.sim.president=null; this.sim.monarch=null; this.sim.king=null;
           this.sim.gridlock=false; this.sim.cohabitation=false; this.sim.ensureKing();
         }
+        const S0=this.sim, g0=JSON.stringify([S0.con.groupCh,S0.con.groupPower,S0.con.groupSeats,S0.con.groupColonies]);
         this.sim.applyConstitution(this._draft);
+        // 집단별 원(37차): 켜거나 바꾸면 그 자리에서 뽑는다 — 다음 달까지 기다리면 일시정지 중엔 아무것도 안 보였다
+        if(S0._gcOn && S0._gcOn() && (g0!==JSON.stringify([S0.con.groupCh,S0.con.groupPower,S0.con.groupSeats,S0.con.groupColonies]) || !S0.groupChamber)){ S0.groupChamber=null; S0._gcElect(); }
       }
       $('#constPage').classList.remove('show'); this._parlKey=''; this.render(true);
     };
@@ -30798,7 +30862,8 @@ Object.assign(UI, {
         legHost.innerHTML = '<div style="font-size:9px;color:var(--tx3);letter-spacing:1px;margin-bottom:3px">계파 구성 — 각 정당 안에서 좌 → 우</div>' + rows.join('');
       }
     }
-    const LS2=s.con.lowerSeats;
+    // 35차: 초과·보정 의석이 있으면 정원보다 의석이 많다. 정원으로 자르면 오른쪽 정당 의석이 잘리고, 연합·여야 호는 반원 밖으로 넘어갔다
+    const LS2=Math.max(s.con.lowerSeats||0, ps.reduce((a,p)=>a+(p.seats||0),0));
     while(seats.length<LS2)seats.push('rgba(176,159,124,0.18)');
     seats.length=LS2;
     // 표준 반원 배치: 행 수를 정하고, 각 행 의석은 반지름(=둘레)에 비례 배분
@@ -30939,7 +31004,8 @@ Object.assign(UI, {
       }
       svg.appendChild(g);
     }
-    const LS=s.con.lowerSeats; $('#seatTotal').textContent=LS+'석'+(s.con.senate!=='NONE'?` +상원 ${s.senate.reduce((a,x)=>a+x.seats,0)}`:'');
+    const occ0=s.parties.reduce((a,p)=>a+(p.seats||0),0), LS=Math.max(s.con.lowerSeats||0, occ0), OV=LS-(s.con.lowerSeats||0);
+    $('#seatTotal').innerHTML=LS+'석'+(OV>0? ` <span style="font-size:10px;color:var(--am)">정원 ${s.con.lowerSeats} + 추가 ${OV}</span>` : '')+(s.con.senate!=='NONE'?` +상원 ${s.senate.reduce((a,x)=>a+x.seats,0)}`:'');
     const gov=s.govCoalition.map(id=>s.parties.find(p=>p.id===id)).filter(Boolean);
     const gs=gov.reduce((a,p)=>a+p.seats,0);
     const cs=(s.confSupply||[]).map(id=>s.parties.find(p=>p.id===id)).filter(Boolean);
@@ -30964,22 +31030,44 @@ Object.assign(UI, {
     $('#gvR').textContent=`야권·무소속 ${Math.max(0,occupied-gs)}석 │ 과반 ${Math.floor(LS*s.con.majority)+1}`;
     // 제도 설명
     const C=s.con;
-    const det = C.method==='PARALLEL'||C.method==='MMP'
+    // 36차: 법률상 구성 — 유보·재외·기능별이 어느 층위에서 왔는지까지(엔진과 같은 계산, seatBudget)
+    const BG=s.seatBudget? (()=>{ try{ return s.seatBudget(); }catch(e){ return null; } })() : null;
+    const bgParts=BG? [BG.dist? `지역구 ${BG.dist}` : '', BG.prop? `비례 ${BG.prop}` : '', ...BG.rows.map(x=>`${x.name} ${x.n}(${Sim.fromTxt(x)})`)].filter(Boolean).join(' + ') : '';
+    const det = BG && (BG.rows.length || C.method==='PARALLEL'||C.method==='MMP')
+      ? `${METHODNAME[C.method]} · ${bgParts}${BG.add? ` (정원 밖 ${BG.add}석 포함 ${BG.total}석)` : ''}`
+      : C.method==='PARALLEL'||C.method==='MMP'
       ? `${METHODNAME[C.method]} · 지역구 ${Math.round(C.lowerSeats*C.districtRatio)} + 비례 ${C.lowerSeats-Math.round(C.lowerSeats*C.districtRatio)}`
       : C.method==='SNTV' ? `${METHODNAME[C.method]} · ${C.sntvMag}인 선거구`
       : `${METHODNAME[C.method]} · 봉쇄 ${C.threshold}%`;
-    $('#sysInfo').innerHTML=`하원 ${C.lowerSeats}석 ${det} · 임기 ${C.term}년${C.renewHalf?' (절반 교체)':''} · ${FORMNAME[s.govForm]}`
+    $('#sysInfo').innerHTML=`하원 ${C.lowerSeats}석${OV>0? `(이번 의회 ${LS}석, 추가 +${OV})` : ''} ${det} · 임기 ${C.term}년${C.renewHalf?' (절반 교체)':''} · ${FORMNAME[s.govForm]}`
       +(C.senate!=='NONE'? ` · 상원 ${SENNAME[C.senate]}`:'')
       +' · <span style="color:var(--tx3)">개헌은 국민투표</span>'
       +(s.referendum? ` · <b style="color:var(--am)">국민투표 D-${Math.max(0,s.referendum.at-s.tick)}개월: ${s.referendum.label}</b>`:'');
     // ── 상원 다이어그램 ──
     // 집단별 원(10-groupch.js) — 식민지원, 소수 집단원
     { const gw=$('#grpWrap'), G=s.groupChamber;
-      if(gw){ if(!G || !(s._gcOn && s._gcOn())) gw.style.display='none';
+      if(gw){ const GS=s.gcStatus? s.gcStatus() : {on:false};
+        if(!GS.on) gw.style.display='none';
+        else if(!G){ gw.style.display='block';   // 37차: 켜져 있는데 원이 없으면 이유를 말한다
+          $('#grpHdr').textContent=`${s._gcName()}: 아직 구성되지 않음`; $('#grpBar').innerHTML='';
+          $('#grpInfo').innerHTML= GS.reason==='noColony'? '식민지로 정한 지역이 없어 이 원을 뽑을 사람이 없다. 헌법 에디터의 집단별 원에서 식민지 지역을 고른다'
+            : GS.reason==='noMinority'? '소수 집단 시민이 없다' : '다음 달에 첫 선거를 치른다'; }
         else { gw.style.display='block';
           const PW={advise:'자문',own:'자기 집단 일',veto:'거부권'}[G.power]||'자문';
-          $('#grpHdr').textContent=`${G.name}, ${G.seats}석 (${PW}, ${G.y}년 선거 투표율 ${(G.turnout*100).toFixed(0)}%)`;
-          $('#grpBar').innerHTML=G.rows.map(r=>{ const p=s.parties.find(q=>q.id===r.id); return `<div title="${p? p.name : '?'} ${r.seats}석" style="flex:${r.seats};background:${p? p.color : '#555'}"></div>`; }).join('');
+          $('#grpHdr').innerHTML=`<b style="color:var(--gd,#d9b46a)">제3원</b> ${G.name}, ${G.seats}석 (${PW}, ${G.y}년 선거 투표율 ${(G.turnout*100).toFixed(0)}%)`
+            + `<span class="mut" style="margin-left:6px">${G.kind==='colony'? `선거권: ${(GS.colonies||[]).slice(0,4).join(', ')}${(GS.colonies||[]).length>4? ' 외':''} 주민` : `선거권: ${(s.minorityInfo&&s.minorityInfo.name)||'소수 집단'} 시민(인구 ${(GS.share*100).toFixed(0)}%)`}</span>`;
+          // 37차: 상원처럼 작은 반원으로 — 막대 하나라 눈에 잘 안 띄었다
+          { const arr=G.rows.map(r=>({r, p:s.parties.find(q=>q.id===r.id)})).filter(x=>x.p).sort((a,b)=>s.lr(a.p.cent)-s.lr(b.p.cent));
+            const dots=[]; arr.forEach(x=>{ for(let k=0;k<x.r.seats;k++) dots.push({c:x.p.color, n:x.p.name, v:x.r.seats}); });
+            const n=dots.length, cx=200, cy=58, rIn=14, rOut=52, R=Math.max(2,Math.min(9,Math.round(Math.sqrt(n/2.2)))), gap=(rOut-rIn)/Math.max(1,R-1);
+            const rad=[]; let rs=0; for(let k=0;k<R;k++){ rad.push(rIn+k*gap); rs+=rIn+k*gap; }
+            const per=rad.map(x=>Math.max(1,Math.floor(n*x/rs))); let pl=per.reduce((a,b)=>a+b,0); for(let k=R-1; pl<n; k=(k-1+R)%R){ per[k]++; pl++; } for(let k=R-1; pl>n && k>=0; k--){ if(per[k]>1){ per[k]--; pl--; } }
+            const pos=[]; for(let k=0;k<R;k++) for(let q=0;q<per[k];q++){ const ang=per[k]>1? Math.PI-Math.PI*q/(per[k]-1) : Math.PI/2; pos.push({a:ang, x:cx+Math.cos(ang)*rad[k], y:cy-Math.sin(ang)*rad[k]}); }
+            pos.sort((u,v)=>v.a-u.a);
+            let minArc=1e9; for(let k=0;k<R;k++){ const ar=per[k]>1? Math.PI*rad[k]/(per[k]-1) : Math.PI*rad[k]; if(ar<minArc) minArc=ar; }
+            const dot=Math.max(1.6, Math.min(6, Math.min(minArc,gap)*0.45));
+            $('#grpBar').innerHTML=`<svg viewBox="0 0 400 64" style="width:100%;height:auto;display:block">${pos.map((q,k)=>dots[k]? `<circle cx="${q.x.toFixed(1)}" cy="${q.y.toFixed(1)}" r="${dot.toFixed(2)}" fill="${dots[k].c}"><title>${dots[k].n} ${dots[k].v}석</title></circle>` : '').join('')}</svg>`;
+            $('#grpBar').style.height='auto'; $('#grpBar').style.display='block'; }
           const top=G.rows.slice(0,4).map(r=>{ const p=s.parties.find(q=>q.id===r.id); return p? `<span style="color:${p.color}">${p.name}</span> ${r.seats}` : ''; }).filter(Boolean).join(', ');
           $('#grpInfo').innerHTML=`${top}${G.power==='veto'? (G.gov>G.seats/2? '. 여권이 과반, 정책 통과' : '. <b style="color:var(--am)">여권이 과반 못 함</b>, 정부 노선 35% 제동') : ''}${G.turnout<0.35? '. <b style="color:var(--am)">보이콧</b>' : ''}`; } } }
     if(C.senate==='NONE' || !s.senate.length){ $('#senWrap').style.display='none'; }
@@ -34674,7 +34762,7 @@ Object.assign(UI, {
         <tr class="wkSec"><td colspan="2">개요</td></tr>
         <tr><th>선거제</th><td>${METHODNAME[rec.method]||rec.method}</td></tr>
         <tr><th>총 의석</th><td>${num(T)}석 <span style="color:var(--tx3)">(과반 ${num(majority)})</span></td></tr>
-        ${rec.dTotal||rec.pTotal? `<tr><th>의석 구성</th><td>지역구 ${num(rec.dTotal||0)} · 비례 ${num(rec.pTotal||0)}</td></tr>`:''}
+        ${rec.dTotal||rec.pTotal? `<tr><th>의석 구성</th><td>${UI._seatSplitTxt(rec)}</td></tr>`:''}
         <tr><th>투표율</th><td>${pct(rec.turnout)}</td></tr>
         <tr class="wkSec"><td colspan="2">제1당</td></tr>
         <tr><th>정당</th><td><span class="swatch" style="background:${win?win.color:'#888'}"></span><b>${win?win.name:'—'}</b></td></tr>
@@ -36688,7 +36776,7 @@ Object.assign(UI, {
       const M=rgWin.get(r)||new Map(); if(w!=null && w>-1) M.set(w,(M.get(w)||0)+1); rgWin.set(r,M);
       RSf.set(r,[...M.entries()].sort((a,b)=>b[1]-a[1])); paintRG(r, rgCnt.get(r)/Math.max(1,rgTot.get(r))); };
     $('#cntTitle').textContent=`${rec.y}년 총선 개표 중계`;
-    $('#cntSub').textContent=`${METHODNAME[rec.method]||rec.method} · 선거구 ${n}곳${MULTI.size? ` (${Math.round((T-pTot)/Math.max(1,n))}인 선거구)` : ''}${pTot? ` + 비례 ${pTot}석` : ''} · 과반 ${need}석`;
+    $('#cntSub').textContent=`${METHODNAME[rec.method]||rec.method} · 선거구 ${n}곳${MULTI.size? ` (${Math.round((T-pTot)/Math.max(1,n))}인 선거구)` : ''}${pTot? (()=>{ const ex=rec.cap? Math.max(0,T-rec.cap) : 0; return ` + 비례 ${pTot-ex}석`+(ex>0? ` + 추가 ${ex}석(초과의석과 보정의석)` : ''); })() : ''} · 과반 ${need}석`;
     const counted=[], seatC=new Map(), feed=[]; this._cntFlipAt=null;
     // 의석 원천별 줄 — 소·중·대선거구, 비례대표, 유보·재외·기능별·보너스·초과의석 등 원천이 둘 이상이면 원천마다 한 줄(의석 원천 패널과 같은 구분)
     const SS=(rec.seatSources && rec.seatSources.bySource && rec.seatSources.bySource.filter(x=>x.seats>0).length>1)? rec.seatSources.bySource.filter(x=>x.seats>0) : null;
@@ -37121,7 +37209,7 @@ Object.assign(UI, {
     // 정지는 팝업 감시자가 처리한다
     $('#elTitle').textContent=`${rec.y}년 ${rec.pres?'동시선거 (총선·대선)':'총선'} — ${s.country}`;
     $('#elSub').textContent=
-      `${METHODNAME[rec.method||rec.sys]||'선거'}${rec.dTotal&&rec.pTotal?` (지역구 ${rec.dTotal}·비례 ${rec.pTotal})`:''} · 투표율 ${rec.turnout.toFixed(1)}% · 표심 왜곡도 ${rec.gallagher.toFixed(1)} · 경쟁 정당 ${rec.enpS.toFixed(1)}개`;
+      `${METHODNAME[rec.method||rec.sys]||'선거'}${rec.dTotal&&rec.pTotal?` (${UI._seatSplitTxt(rec)})`:''} · 투표율 ${rec.turnout.toFixed(1)}% · 표심 왜곡도 ${rec.gallagher.toFixed(1)} · 경쟁 정당 ${rec.enpS.toFixed(1)}개`;
     // ── 탭 구성: 대선 있으면 탭 노출 ──
     const pr=rec.pres;
     // 대선 단독 팝업이 숨겨둔 총선 탭들을 되살린다
@@ -37206,13 +37294,19 @@ Object.assign(UI, {
     { const lg=$('#elBarLegend'); if(lg) lg.remove(); }
     const maxSeats=Math.max(...rec.results.map(r=>r.seats));
     const DTOT=rec.dTotal ?? rec.results.reduce((a,x)=>a+(x.dSeats||0),0), PTOT=rec.pTotal ?? rec.results.reduce((a,x)=>a+(x.pSeats||0),0);
+    // 35차: 혼합제는 정당 득표(비례)를 따로 — 의석은 정당 득표를 따르는데 지역구 득표만 보여 큰 당이 손해 본 것처럼 보였다
+    const LV= (rec.listVotes && PTOT>0)? rec.listVotes : null;
+    const XS=rec.results.some(r=>(r.xSeats||0)>0);   // 36차: 유보·재외·기능별 의석 칸
+    { const hr=document.querySelector('#elTable thead tr'); if(hr) hr.innerHTML=`<th style="text-align:left">정당</th><th>직전 조사</th>`
+        + (LV? `<th>지역구 득표</th><th title="의석 배분 기준">정당 득표</th>` : `<th>득표율</th>`) + `<th>의석률</th><th>지역구</th><th>비례</th>${XS? `<th title="${(rec.special||[]).map(x=>x.name+' '+x.n+'석('+Sim.fromTxt(x)+')').join(', ')}">특수</th>` : ''}<th>합계</th><th>증감</th>`; }
     $('#elBody').innerHTML=rec.results.map((r,i)=>{
       const dv=r.seats-(r.prev||0);
       const dl= r.kind==='new'? `<span class="up" title="직전 총선 이후 창당">신당</span>${r.pre? `<span class="nt" style="font-size:9px"> (선거 전 ${r.pre})</span>`:''}`
         : r.kind==='first'? '<span class="nt">—</span>'
         : (dv>0?`<span class="up">▲${dv}</span>`:dv<0?`<span class="dn">▼${-dv}</span>`:'<span class="nt">—</span>')
           + (r.kind==='merge'? '<span class="nt" style="font-size:9px" title="전신 정당들의 직전 총선 의석 합과 비교"> 합당</span>':'');
-      const sp=r.seats/(rec.total||SEATS)*100, gap=sp-r.votes;
+      const lv= LV && LV[r.id]!=null? LV[r.id] : null;
+      const sp=r.seats/(rec.total||SEATS)*100, gap=sp-(lv??r.votes);
       const gapTx= Math.abs(gap)<0.05? '' :
         `<span style="font-size:9.5px;color:${gap>0?'#a9bd6a':'#c95562'}"> ${gap>0?'+':''}${gap.toFixed(1)}</span>`;
       const pv=rec.poll && rec.poll.find(p=>p.id===r.id);
@@ -37220,10 +37314,10 @@ Object.assign(UI, {
       return `<tr class="${r.seats===maxSeats?'win':''}">
         <td><span class="pdot" style="display:inline-block;width:8px;height:8px;border-radius:50%;background:${r.color};margin-right:7px"></span>${r.name}</td>
         <td style="color:var(--tx3)">${pv? pv.v.toFixed(1)+'%':'—'}${surp?' ⚡':''}</td>
-        <td>${r.votes.toFixed(1)}%</td>
+        <td${LV?' style="color:var(--tx3)"':''}>${r.votes.toFixed(1)}%</td>${LV? `<td>${lv!=null? lv.toFixed(1)+'%' : '—'}</td>` : ''}
         <td>${sp.toFixed(1)}%${gapTx}</td>
         <td>${DTOT? (r.dSeats??0) : '—'}</td>
-        <td>${PTOT? (r.pSeats??0) : '—'}</td>
+        <td>${PTOT? (r.pSeats??0) : '—'}</td>${XS? `<td>${r.xSeats||0}</td>` : ''}
         <td><b>${r.seats}</b></td><td>${dl}</td></tr>`;
     }).join('');
     const govPs=rec.gov.map(id=>s.parties.find(p=>p.id===id)).filter(Boolean);
@@ -37709,7 +37803,7 @@ Object.assign(UI, {
       const FORM={PARL:'의원내각제',PRES:'대통령제',SEMI:'이원집정부제',CONSTMON:'입헌군주제',ABSMON:'절대군주제'};
       const RIG={free:'자연 개헌 없음',flex:'자연 개헌 과반',rigid:'자연 개헌 경성'};
       const warn=$('#sysWarn'); const nW=warn? warn.querySelectorAll('div').length : 0;
-      const bud=$('#sysBudget'); const budT=bud? (bud.textContent.split('유보')[0].split('1당')[0].split('=')[1]||'').trim() : '';
+      const bud=$('#sysBudget'); const budT=bud? (bud.innerHTML.split('<br>')[0].replace(/<[^>]+>/g,'').split('=').slice(1).join('=')||'').trim() : '';   // 36차: 첫 줄(법률상 구성)만
       sm.innerHTML=`<b>${METHODNAME[d.method]||d.method||''}</b> · 하원 ${d.lowerSeats||''}석 · 임기 ${d.term||''}년 · <b>${FORM[this._draftForm]||this._draftForm||''}</b>`
         + ` · 상원 ${d.senate&&d.senate!=='NONE'? (SENNAME[d.senate]||d.senate) : '없음'} · ${RIG[this.sim.rigidity||'rigid']||''}`
         + (d.ecOn? ' · 선거인단' : '')
@@ -37814,7 +37908,9 @@ Object.assign(UI, {
           <div class="cRow sysPartial"><span>연동 강도</span><input type="range" id="sysPartial" min="0" max="100" step="10"><span class="cVal" id="sysPartialV"></span></div>
           <div class="cRow"><span title="인구와 무관하게 각 지역에 보장 (스페인 2석)">지역 최소의석</span><input type="range" id="sysMinReg" min="0" max="8" step="1"><span class="cVal" id="sysMinRegV"></span></div>
           <div class="cRow"><span title="국외 거주자를 위한 별도 블록 (이탈리아 12석)">재외국민 의석</span><input type="range" id="sysDias" min="0" max="30" step="2"><span class="cVal" id="sysDiasV"></span></div>
+          <div class="cRow"><span class="mut" style="padding-left:12px">재외 의석 출처</span><select id="sysDiasFrom" class="sysFrom" data-k="tier.diasporaFrom" style="font-size:10.5px;background:#1a2224;color:#d8ccb4;border:1px solid rgba(201,168,106,0.35);border-radius:4px;padding:2px 4px"></select></div>
           <div class="cRow"><span title="직능별 선거구 — 소수가 다수를 통제 (홍콩 30석)">기능별 의석</span><input type="range" id="sysFunc" min="0" max="40" step="5"><span class="cVal" id="sysFuncV"></span></div>
+          <div class="cRow"><span class="mut" style="padding-left:12px">기능별 의석 출처</span><select id="sysFuncFrom" class="sysFrom" data-k="tier.functionalFrom" style="font-size:10.5px;background:#1a2224;color:#d8ccb4;border:1px solid rgba(201,168,106,0.35);border-radius:4px;padding:2px 4px"></select></div>
 
           <div style="font-size:10px;color:var(--cy);letter-spacing:1px;margin:10px 0 4px 0">층위 2 · 지역구</div>
           <div class="cRow sysDist"><span>정수 방식</span><div class="cOpts" id="sysMagMode">${
@@ -37855,6 +37951,7 @@ Object.assign(UI, {
           <div class="cRow sysAdjBonus sysBonusSub"><span>보너스 몫</span><input type="range" id="sysBonusS" min="2" max="30" step="2"><span class="cVal" id="sysBonusSV"></span></div>
           <div class="cRow sysAdjBonus sysBonusSub"><span>최소 득표 요건</span><input type="range" id="sysBonusG" min="10" max="45" step="5"><span class="cVal" id="sysBonusGV"></span></div>
           <div class="cRow"><span title="집단 유보의석 (르완다 여성 24석)">유보 의석</span><input type="range" id="sysRsv" min="0" max="60" step="5"><span class="cVal" id="sysRsvV"></span></div>
+          <div class="cRow"><span class="mut" style="padding-left:12px">유보 의석 출처</span><select id="sysRsvFrom" class="sysFrom" data-k="adj.reservedFrom" style="font-size:10.5px;background:#1a2224;color:#d8ccb4;border:1px solid rgba(201,168,106,0.35);border-radius:4px;padding:2px 4px"></select></div>
 
           <div id="sysBudget" style="font-size:10.5px;color:var(--tx2);margin-top:10px;padding:7px 9px;border-radius:8px;background:rgba(192,174,138,0.07);line-height:1.7"></div>
           <div id="sysWarn" style="font-size:10.5px;line-height:1.65;margin-top:6px"></div>
@@ -37944,7 +38041,11 @@ Object.assign(UI, {
             [['none','없음'],['colony','식민지원'],['minority','소수 집단원']].map(([k,l])=>`<button class="cOpt${(d.groupCh||'none')===k?' on':''}" data-gc="${k}">${l}</button>`).join('')}</div></div>
           ${(d.groupCh&&d.groupCh!=='none')? `<div class="cRow"><span>권한</span><div class="cOpts" id="cGrpPow">${
             [['advise','자문'],['own','자기 집단 일'],['veto','거부권']].map(([k,l])=>`<button class="cOpt${(d.groupPower||'advise')===k?' on':''}" data-gp="${k}">${l}</button>`).join('')}</div></div>
-          <div class="cRow"><span>의석</span><input type="range" id="cGrpSeats" min="10" max="200" step="10" value="${d.groupSeats||60}"><span class="cVal" id="cGrpSeatsV"></span></div>` : ''}
+          <div class="cRow"><span>의석</span><input type="range" id="cGrpSeats" min="10" max="200" step="10" value="${d.groupSeats||60}"><span class="cVal" id="cGrpSeatsV"></span></div>
+          ${d.groupCh==='colony'? (()=>{ const cur=new Set(d.groupColonies||REGION_NAMES.filter((nm,r)=>{ try{ return this.sim._gcColonyR()[r]; }catch(e){ return false; } }));
+            return `<div style="margin:6px 0 4px;font-size:10.5px;color:var(--tx3)">식민지 지역(그 주민만 이 원을 뽑는다)${cur.size? '' : ' <b style="color:var(--am)">아직 없음, 하나 이상 고른다</b>'}</div>
+            <div class="cOpts" id="cGrpCol" style="flex-wrap:wrap;max-height:120px;overflow:auto">${REGION_NAMES.map((nm,r)=>nm&&r<NREG? `<button class="cOpt${cur.has(nm)?' on':''}" data-col="${nm}" style="font-size:10px;padding:2px 7px">${nm}</button>` : '').join('')}</div>`; })()
+          : `<div style="margin:6px 0 2px;font-size:10.5px;color:var(--tx3)">${this.sim.minority? `선거권: <b>${(this.sim.minorityInfo&&this.sim.minorityInfo.name)||'소수 집단'}</b> 시민(프리셋 자료)` : '이 나라엔 소수 집단 자료가 없어, 켜면 인구 10%의 소수 집단을 만든다(가장 작은 지역 두 곳에 몰림)'}</div>`}` : ''}
           <div class="cHint" style="margin-left:0">${ {none:'하원과 상원만', colony:'식민지 지역 주민만 뽑는 원. 식민지는 프리셋이 정한 지역, 없으면 하원 의석이 없는 지역, 없으면 투표 무게가 작은 편입지. 프랑스 연합 의회(1946~58)', minority:'소수 집단 시민만 뽑는 원. 남아공 1984 삼원제의 컬러드 대표원, 인도계 대의원'}[d.groupCh||'none'] }${(d.groupCh&&d.groupCh!=='none')? '. 권한이 약하고 그 집단이 하원에서 대표되지 못할수록 선거를 외면하고(투표율 35% 밑이면 보이콧) 불만이 쌓인다. 거부권이면 그 원 과반이 야권일 때 정부 노선이 덜 움직인다' : ''}</div>
         </div>
       </div>`;
@@ -37999,21 +38100,20 @@ Object.assign(UI, {
       const budget=()=>{
         const T=this._draft.lowerSeats||this.sim.con.lowerSeats||300;
         const ex=(S.tier.diaspora||0)+(S.tier.functional||0);
-        const core=Math.max(0,T-ex);
-        let dist=0, prop=0, nd=0;
-        if(S.tier.mode==='district') dist=core;
-        else if(S.tier.mode==='proportional') prop=core;
-        else { dist=Math.round(core*(S.tier.districtShare||0.5)); prop=core-dist; }
+        // 36차: 특수 의석을 어느 층위에서 떼는지까지 엔진과 같은 계산으로(seatBudget)
+        const BG=this.sim.seatBudget(S, T);
+        let dist=BG.dist, prop=BG.prop, nd=0;
         if(dist) nd = S.dist.magMode==='mixed'? Math.round(dist/(((S.dist.magMin||1)+(S.dist.magMax||5))/2)) : Math.max(1,Math.round(dist/(S.dist.mag||1)));
         const parts=[];
         if(dist) parts.push(`지역구 <b>${dist}</b> (${nd}구 × ${S.dist.magMode==='mixed'?`${S.dist.magMin}~${S.dist.magMax}`:S.dist.mag||1}인)`);
         if(prop) parts.push(`비례 <b>${prop}</b>${S.prop.scope==='regional'?` (${S.prop.blocks||6}개 권역)`:S.prop.scope==='provincial'?' (주 단위)':' (전국)'}`);
-        if(S.tier.diaspora) parts.push(`재외 <b>${S.tier.diaspora}</b>`);
-        if(S.tier.functional) parts.push(`기능별 <b>${S.tier.functional}</b>`);
+        for(const x of BG.rows) parts.push(`${x.name} <b>${x.n}</b> <span class="mut">(${Sim.fromTxt(x)})</span>`);
         const bb=$('#sysBudget');
-        if(bb) bb.innerHTML=`<b>하원 ${T}석</b> = ${parts.join(' + ')}`
-          + (S.adj.reserved? `<br><span class="mut">유보 ${S.adj.reserved}석은 배분 뒤 일반 의석에서 회수해 대상 집단에 준다</span>`:'')
-          + (S.adj.bonus&&S.adj.bonus!=='none'? `<br><span class="mut">1당 득표 ${((S.adj.bonusGate??0.25)*100).toFixed(0)}% 이상이면 보너스 최대 ${Math.round(T*(S.adj.bonusSeats??0.167))}석을 다른 정당에서 회수해 얹는다</span>`:'');
+        if(bb) bb.innerHTML=(BG.add? `<b>하원 ${BG.total}석</b> <span class="mut">(정원 ${T} + 정원 밖 ${BG.add})</span>` : `<b>하원 ${T}석</b>`)+` = ${parts.join(' + ')}`
+          + (S.adj.reserved? `<br><span class="mut">유보 ${S.adj.reserved}석은 대표성이 가장 낮은 집단(청년, 저소득, 농촌)에 배정하고, 그 집단이 가장 많이 지지하는 정당이 가져간다</span>`:'')
+          + (S.adj.bonus&&S.adj.bonus!=='none'? `<br><span class="mut">다수당 보너스: 정원 안. 1당 득표 ${((S.adj.bonusGate??0.25)*100).toFixed(0)}% 이상이면 최대 ${Math.round(T*(S.adj.bonusSeats??0.167))}석을 다른 정당 몫에서 회수해 1당에 얹는다</span>`:'')
+          + (S.adj.bestLoser && dist && prop? `<br><span class="mut">석패율: 정원 안, 비례 ${Math.round(prop*(S.adj.bestLoserSeats||0))}석을 떼어 아깝게 진 지역구 후보에게</span>`:'')
+          + (S.tier.mode==='mixed' && S.tier.mixLink!=='parallel' && S.adj.overhang && S.adj.overhang!=='none'? `<br><span class="mut">${S.adj.overhang==='balance'? `초과의석과 균형의석: 정원 밖, 최대 ${Math.round(T*(S.adj.overhangCap||0.15))}석까지 의회가 커진다` : '초과의석: 정원 밖. 지역구를 정당 득표 몫보다 많이 이긴 만큼 의회가 커진다'}</span>`:'');
         // 경고 — 모순은 빨강, 주의는 주황
         const W=[];
         if(dist && S.tier.minPerRegion>0 && S.tier.minPerRegion*NREG>dist) W.push(['err',`지역 최소 ${S.tier.minPerRegion}석 × ${NREG}개 지역 = ${S.tier.minPerRegion*NREG}석이 지역구 ${dist}석을 넘는다 — 적용 시 줄어든다`]);
@@ -38136,6 +38236,10 @@ Object.assign(UI, {
       bind('sysBonusS',  v=>S.adj.bonusSeats=v/100);
       bind('sysBonusG',  v=>S.adj.bonusGate=v/100);
       bind('sysRsv',     v=>S.adj.reserved=v);
+      // 특수 의석 출처(36차) — 정원 안 지역구에서 / 비례에서 / 둘에서 나눠 / 정원 밖에 더해
+      document.querySelectorAll('.sysFrom').forEach(sel=>{ const [g,k]=sel.dataset.k.split('.');
+        sel.innerHTML=Sim.SEAT_FROM.map(([v,l])=>`<option value="${v}"${(S[g][k]||'split')===v?' selected':''}>${l}</option>`).join('');
+        sel.onchange=()=>{ S[g][k]=sel.value; paint(); }; });
       { const c=$('#sysSweep'); if(c) c.onchange=()=>{ S.prop.apparSweep=c.checked; paint(); }; }
       bind('sysBlocks',  v=>S.prop.blocks=v);
       bind('sysThr',     v=>S.prop.threshold=v);
@@ -38297,6 +38401,9 @@ Object.assign(UI, {
     $('#cSenate').onclick=e=>{ const b=e.target.closest('.cOpt'); if(!b)return;
       this._draft.senate=b.dataset.k; this.buildConstUI(); };
     if($('#cGrpCh')) $('#cGrpCh').onclick=e=>{ const b=e.target.closest('[data-gc]'); if(!b)return; this._draft.groupCh=b.dataset.gc; this.buildConstUI(); };
+    if($('#cGrpCol')) $('#cGrpCol').onclick=e=>{ const b=e.target.closest('[data-col]'); if(!b)return;
+      const d=this._draft, cur=new Set(d.groupColonies||REGION_NAMES.filter((nm,r)=>{ try{ return this.sim._gcColonyR()[r]; }catch(e){ return false; } }));
+      cur.has(b.dataset.col)? cur.delete(b.dataset.col) : cur.add(b.dataset.col); d.groupColonies=[...cur]; b.classList.toggle('on'); };
     if($('#cGrpPow')) $('#cGrpPow').onclick=e=>{ const b=e.target.closest('[data-gp]'); if(!b)return; this._draft.groupPower=b.dataset.gp; $('#cGrpPow').querySelectorAll('.cOpt').forEach(x=>x.classList.toggle('on',x===b)); };
     if($('#cFedMode')) $('#cFedMode').onclick=e=>{ const b=e.target.closest('[data-fm]'); if(!b)return;
       this._draft.senFedMode=b.dataset.fm; this.buildConstUI(); };
@@ -38942,6 +39049,15 @@ Object.assign(UI, {
       host.innerHTML=(mode!=='district'? '<div class="mut10" style="margin-bottom:6px;color:#d98a7c">나라 선거제가 비례나 혼합이라 연방 하원 대표단 방식은 쓰이지 않는다(지역구 단일 층위일 때만)</div>' : '')
         + `<div style="max-height:340px;overflow:auto"><table class="wkT" style="font-size:11px"><thead><tr><th style="text-align:left">주</th><th>주의회</th><th>연방 하원 대표단</th></tr></thead><tbody>${rows.join('')}</tbody></table></div>`;
       host.onchange=e=>{ const t=e.target; if(!t.dataset || t.dataset.ss==null) return; s.setStateSys(+t.dataset.ss, t.dataset.k, t.value); this._ssKey=null; this.renderStateSys(); };
+    },
+    // 지역구·비례·추가 의석(35차) — 연동형의 초과·보정 의석은 비례 칸에 섞여 '비례 60'처럼 보였다(정원 120 = 지역구 72 + 비례 48)
+    _seatSplitTxt(rec){
+      // 36차: 유보·재외·기능별은 출처(지역구에서, 비례에서, 정원 밖)와 함께 따로
+      const d=rec.dTotal||0, p=rec.pTotal||0, cap=rec.cap||0, X=rec.special||[], xT=X.reduce((a,x)=>a+x.n,0), addOn=X.filter(x=>x.from==='add').reduce((a,x)=>a+x.n,0);
+      const extra=cap? d+p+xT-cap-addOn : 0, pp=p-Math.max(0,extra), parts=[d? `지역구 ${d}` : '', pp? `비례 ${pp}` : ''].filter(Boolean);
+      for(const x of X) parts.push(`${x.name} ${x.n}(${Sim.fromTxt(x)})`);
+      if(extra>0) parts.push(`초과·보정 ${extra}`);
+      return parts.join(' + ');
     },
     // 34차: 어느 보기든 연방을 떠난 지역은 회색으로 덮는다(예전엔 '주 권력' 보기에서만 따로 칠했다)
     renderMap(){ this._renderMapInner(); this._paintSeceded(); },
