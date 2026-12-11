@@ -4153,7 +4153,7 @@ function worldBoxes(k){ if(_wBB[k]) return _wBB[k]; const W=WORLD_ADM[k], P=W.r.
   return (_wBB[k]={P, B:P.reduce((a,b)=>[Math.min(a[0],b[0]),Math.min(a[1],b[1]),Math.max(a[2],b[2]),Math.max(a[3],b[3])],[1e9,1e9,-1e9,-1e9])}); }
 const _wDens=(g,step,f)=>{ for(let q=0;q<g.length;q++){ const [x0,y0]=g[q], [x1,y1]=g[(q+1)%g.length]; if(Math.abs(x1-x0)>180) continue; const m=Math.max(1,Math.ceil(Math.hypot(x1-x0,y1-y0)/step)); for(let t=0;t<m;t++) f(x0+(x1-x0)*t/m, y0+(y1-y0)*t/m); } };
 // atoms: [{key, i}] — 지금 국토. 반환 [{base, name, land, sea(도), contacts, prov:[[w키, 번호]…], front:Set(이웃 구역 키), pop, gdp}] (땅 먼저, 접경이 긴 순)
-function worldNeighbors(atoms, maxN){
+function worldNeighbors(atoms, maxN, landCap){   // landCap — 땅 이웃 상한(39차: 국경이 바뀐 뒤에는 넉넉히)
   const FINE=0.1, COARSE=1.0, fine=new Set(), coarse=new Set(), own=new Set(); let bb=[1e9,1e9,-1e9,-1e9];
   for(const a of atoms){ own.add(a.key+'@'+a.i);
     if(String(a.key).startsWith('w2:')){ const T=_cuTable(a.key), p=T && T.par && T.par[a.i]; if(p) own.add('w:'+p[0]+'@'+p[1]); }
@@ -4178,7 +4178,7 @@ function worldNeighbors(atoms, maxN){
     if(!o.land) o.front=new Set([...o.front]); }
   // 인구 10만 명 아래(리히텐슈타인·모나코 …)는 뺀다. 땅 이웃은 모두(작아도 국경을 맞댄 나라가 분쟁 상대가 되기 쉽다, 10곳까지), 바다 이웃은 경제 규모 순으로 maxN까지 채운다
   const K=L.filter(o=>o.prov.length && o.pop>=0.1).sort((a,b)=>(b.land-a.land)||(b.gdp-a.gdp)||(a.sea-b.sea)), nL=K.filter(o=>o.land).length;
-  return K.slice(0, Math.max(maxN||8, Math.min(10, nL)));
+  return K.slice(0, Math.max(maxN||8, Math.min(landCap||10, nL)));
 }
 
 // ════════ 역사 묶음표 — 지금의 1급(·2급) 행정구역을 옛 행정 구역·역사적 나라로 묶는다 ════════
@@ -7121,7 +7121,7 @@ class Sim {
     {fn:'recomputeStats', every:12},
     {fn:'_sysPolicyLog', every:12, save:['policyLog','_richCent']},
     {fn:'_sysNameCulture', every:12, save:['nameStyle','_nameBase','_histNames']},
-    {fn:'stepParties', every:6}, {fn:'_sysAccommodate', every:6},
+    {fn:'stepParties', every:6}, {fn:'_sysPartyTail'}, {fn:'_sysAccommodate', every:6},
     {fn:'stepSchism', flag:'schismOn', save:['schisms','_schLog','_schSeq']},
     {fn:'stepThirdCandidates', flag:'thirdCandOn', save:['_tc']},
     {fn:'_sysWar', every:12, save:['milZones','pendingOcc','regVoteW','origin','_originNames','_natPop','_cuSeed','_lostFrac','_customSpec']},   // 실제 이웃·점령지(10-war.js)
@@ -7144,13 +7144,17 @@ class Sim {
     {fn:'stepGroupCh', save:['groupChamber']},
     {fn:'stepMergeCycle', flag:'mergeCycleOn', save:['legacyP','_legacy','_gmLast','_gmMinorSince','_govLost','_gcPrev']},
     {fn:'stepCoopt', flag:'cooptOn', save:['_coopt']},
-    {fn:'stepPrimaryReform', save:['_prP']},
+    {fn:'stepPrimaryReform', save:['_prP','rivalries']},
     {fn:'stepReunion', save:['_pwDone']},
     {fn:'stepFedPerf', flag:'fedPerfOn', save:['_fpElec','_fedCycle','perfLog']},   // 성과 문턱과 정당 연합체(32차, 10-fedperf.js)
     {fn:'stepHostile', save:['porkSpent','hostileLog','decrees','respLog']},   // 적대 의회 앞 대통령(32차, 10-hostile.js)
     {fn:'stepContest', flag:'contestOn', save:['contest','contestLog','_ctElecN','_ctPrevGov']},   // 선거 불복(32차, 10-contest.js)
     {fn:'stepHunter', save:['_huntElec']},   // 표 찾는 정당(33차, 10-hunter.js)
-    {fn:'stepRadical', save:['_cb','crisisLevel','crisisShock','radLog']},   // 위기와 급진화(34차, 10-radical.js)
+    {fn:'stepRadical', save:['_cb','crisisLevel','crisisShock','radLog']},
+    {fn:'stepFormation', save:['formation','_repeatN']},
+    {fn:'_sysDCand', save:['dCand']},
+    {fn:'stepWarEra', save:['wten','weary','frel','fwars','atomOwner']},   // 전쟁의 시대: 세계 긴장, 피로, 핵 억지, 동맹 연쇄, 이웃끼리 전쟁(39차, 10-warera.js)
+    {fn:'stepBudget', save:['budgetLog']}, {fn:'stepInitiative', save:['initLog']},   // 예산과 셧다운, 국민발안(38차, 10-budget.js)   // 선거구 후보의 기억(38차, 10-dcand.js)   // 조각 협상과 과도 정부(38차, 10-formation.js)   // 위기와 급진화(34차, 10-radical.js)
     {fn:'stepDualPower', save:['dualPower','dualLog']},   // 이중권력(33차, 10-dualpower.js)
     {fn:'stepIntDom', save:['intOrg','tradeDeals','allied','intdomLog','_refLast','_tradeLast','_ioLast','_alLast']},   // 국제정치의 국내화(33차, 10-intdom.js)
     {fn:'_sysShock'},
@@ -8050,6 +8054,13 @@ class Sim {
       if(!p.lrHist) p.lrHist=[];
       p.lrHist.push({y:this.year(), lr:+this.lr(p.cent).toFixed(3), sup:+(p.support||0).toFixed(3)});
       if(p.lrHist.length>200) p.lrHist.shift(); } }
+    if(this.alliances.length) this._stepJointConvergence();
+    if(this.localGovOn) this._stepLocalSchedule();   // 지방선거 일정(30차, 10-statelegis.js)
+  }
+  // 38차: 정당 체계(stepParties)는 반년마다 돌지만, 아래는 각자 분기, 4개월, 반년, 1년 주기를 스스로 거른다.
+  // 예전엔 이것들이 stepParties 안에 있어서 실제로는 반년(4개월 주기는 1년)마다만 돌았다.
+  // 재정과 경기, 외교와 전쟁이 반년에 한 번 움직여, 가상 이웃과의 전쟁이 평균 12년을 끌었다
+  _sysPartyTail(){
     if(this.tick%3===0) this.stepRetrospective();
     if(this.tick%6===0){ this.stepIssues(); this.stepLegislation(); this.stepConfSupply(); }
     if(this.tick%4===0) this.stepDefections();
@@ -8062,9 +8073,7 @@ class Sim {
     if(this.secReferendum) this._stepSecReferendum();
     if(this.civilWar) this.stepCivilWar();
     if(this.pinnedCitizen>=0 && this.tick%6===0) this._logPinned();
-    if(this.alliances.length) this._stepJointConvergence();
     if(this.blocsOn && this.tick%12===0) this._stepBlocs();
-    if(this.localGovOn) this._stepLocalSchedule();   // 지방선거 일정(30차, 10-statelegis.js)
   }
 
   // ════════ 블록(bloc): 정당들이 좌우 축으로 항구적 진영을 이룸 ════════
@@ -9152,6 +9161,13 @@ class Sim {
     if(this.nominationPurge) this.nominationPurge();
     const prev = this.mps || [];
     const prevSnapshot = prev.slice();
+    for(const m of prev) this._mpAge(m);   // 38차: 나이는 출생연도로
+    // 38차: 지역구 당선자를 먼저 정한다 — 개표 화면에서 본 그 사람이 그 자리 의원이다
+    const DR = this._assignDistrictCands? (this._assignDistrictCands(prev)||[]) : [];
+    const distWins = new Map();          // pid -> [{d, reg, name}]
+    for(const x of DR){ if((x.mag||1)!==1 || x.win==null || x.win<0 || !x.wName) continue;
+      if(!distWins.has(x.win)) distWins.set(x.win,[]); distWins.get(x.win).push({d:x.d, reg:x.reg, name:x.wName}); }
+    const lostDist = new Set(DR.filter(x=>(x.mag||1)===1 && x.rInc && x.rName).map(x=>x.rName));   // 지역구에서 진 현역
     const byParty = new Map();          // pid -> 기존 의원 목록(재선 후보)
     for(const m of prev){ if(!byParty.has(m.pid)) byParty.set(m.pid,[]); byParty.get(m.pid).push(m); }
     const out=[];
@@ -9159,20 +9175,33 @@ class Sim {
     for(const p of this.parties){
       const seats = p.seats||0;
       if(p.id<0 || seats<=0) continue;
-      const pool = (byParty.get(p.id)||[]).slice()
+      let pool = (byParty.get(p.id)||[]).slice()
         .sort((a,b)=>(b.terms||1)-(a.terms||1));    // 다선 의원이 살아남기 쉽다
       const facs = (this.factionsOn && p.factions && p.factions.length)? p.factions : null;
+      const DW = (distWins.get(p.id)||[]).slice(0, seats);
+      // 지역구에서 진 현역은 명부 자리로 살아남지 못한다(지역구 패배가 곧 낙선)
+      pool = pool.filter(m=>!lostDist.has(m.name) && !DW.some(w=>w.name===m.name));
       // 계파 지분에 따라 좌석을 배분하되, 개인 편차를 준다
       for(let k=0;k<seats;k++){
-        let m = pool.shift();
-        if(m && (m.age||45) > (this.tune?this.tune.retireAge:62) + 6) m = null;   // 고령 은퇴
-        // 재기: 낙선했던 인물이 돌아온다
-        if(!m && this.lifeOn && this.pickComeback && rnd()<0.30) m = this.pickComeback(p);
-        if(m){
-          m.terms = (m.terms||1)+1;
-          m.age = (m.age||45) + Math.round(this.con.term||4);
-        } else {
-          m = this._makeMP(p);
+        const w = DW[k];
+        let m = null;
+        if(w){ m = (byParty.get(p.id)||[]).find(q=>q.name===w.name) || null;          // 지역구 현역 재선
+          if(!m && p.exiles){ const i=p.exiles.findIndex(q=>q.name===w.name); if(i>=0){ m=p.exiles[i]; p.exiles.splice(i,1); } }   // 지난번 낙선자의 재도전
+          if(m){ m.terms=(m.terms||1)+1; this._mpAge(m); }
+          else { m=this._makeMP(p); m.name=w.name; }
+          m.dist=w.d; m.reg=w.reg; }
+        else {
+          m = pool.shift();
+          if(m && this._mpAge(m) > (this.tune?this.tune.retireAge:62) + 6) m = null;   // 고령 은퇴
+          // 재기: 낙선했던 인물이 돌아온다
+          if(!m && this.lifeOn && this.pickComeback && rnd()<0.30) m = this.pickComeback(p);
+          if(m){
+            m.terms = (m.terms||1)+1;
+            this._mpAge(m);
+          } else {
+            m = this._makeMP(p);
+          }
+          m.dist = null;
         }
         m.pid = p.id;
         m.sid = sid++;
@@ -9207,13 +9236,14 @@ class Sim {
   }
 
   // 신규 의원 생성 — 정당 좌표에서 개인 편차
-  _makeMP(p){
+  _makeMP(p){ const m=this._makeMP0(p); m.born=this.year()-m.age; return m; }
+  _makeMP0(p){
     const cent=new Float64Array(6);
     for(let q=0;q<6;q++) cent[q] = (p.cent[q]||0) + gauss(0, 0.42);   // 개인 편차
     return {
       sid:0, pid:p.id, name:this._politicianName(), cent,
       reg: p.home>=0? p.home : (rnd()*NREG)|0,
-      terms:1, age: 38 + ((rnd()*22)|0),
+      terms:1, age: 38 + ((rnd()*22)|0), born:null,
       loyalty: clamp(0.45+gauss(0,0.22)),      // 당론 충실도
       ambition: clamp(0.5+gauss(0,0.2)),
       integrity: clamp(0.5+gauss(0,0.22)),
@@ -11019,6 +11049,8 @@ class Sim {
     return this.fronts.find(f=>f.members.includes(pid))||null;
   }
 
+  // 선거제가 정당을 뭉치게 떠미는 정도 0.1~1 — 유효 봉쇄선(10-bigtent.js) 12% 이상이면 최대
+  _frontIncentive(){ const t=this.effThreshold? this.effThreshold() : 12; return clamp(t/12, 0.1, 1); }
   stepFronts(){
     if(!this.frontsOn){ this.fronts=[]; return; }
     if(!this.fronts) this.fronts=[];
@@ -11107,7 +11139,10 @@ class Sim {
           if(span>maxSpan) continue;
           const sum=grp.reduce((a,p)=>a+(p.support||0),0);
           if(sum<0.14) continue;                        // 뭉쳐도 의미 없으면 안 한다
-          if(rnd()>0.10) continue;
+          // 38차: 공동 강령은 선거제가 뭉치라고 떠밀 때 생긴다(프랑스 결선투표의 신인민전선, 헝가리 소선거구의 야권통합).
+          // 봉쇄선이 낮은 비례제(네덜란드 0.67%)에서는 따로 나가도 의석을 얻으니 뭉칠 까닭이 없다.
+          // 예전엔 선거제와 상관없이 해마다 10%라 네덜란드에 3~4당 전선이 셋 생기고 8~9당 정부가 섰다
+          if(rnd()>0.10*this._frontIncentive()) continue;
           const name=this.allianceName? this.allianceName(grp,'front') : this._frontName('ideo', usedNames);
           const f={
             id:(this._frontSeq=(this._frontSeq||0)+1),
@@ -11155,7 +11190,7 @@ class Sim {
         // 참여 정당은 정체성 훼손으로 지지를 잃는다 (좌우합작의 대가)
         for(const p of ms) p.support=clamp((p.support||0)*(1-span*0.0022), 0, 1);
       } else {
-        f.cohesion = clamp(f.cohesion - span*0.003 + 0.004, 0, 1);
+        f.cohesion = clamp(f.cohesion - span*0.003 + 0.004 - (1-this._frontIncentive())*0.03, 0, 1);   // 뭉칠 까닭이 없는 선거제에선 서서히 풀린다
       }
 
       // 집권 성공 → 저지형은 곧 분열한다 (성공이 곧 해체)
@@ -12073,7 +12108,7 @@ class Sim {
         items:[{key:lead.key, name:lead.name, desc:lead.desc, by:pick0.by, core:true}],
         pool:dem.filter(d=>d.key!==pick0.key).slice(0,3).map(d=>{ const b=bank.find(x=>x.key===d.key);
           return b? {key:b.key, name:b.name, desc:b.desc, by:d.by, core:false} : null; }).filter(Boolean),
-        rounds:0, support:0,
+        rounds:0, support:0, gov0:this.govCoalition[0]??null,
       };
       this.pushNews(3,'sev2',`<b>개헌 논의 착수</b> — ${pick0.by}${this._josa(pick0.by,'이','가')} <b>${lead.name}</b>${this._josa(lead.name,'을','를')} 요구한다`);
       this.chron(`개헌 논의: ${lead.name}`);
@@ -12081,6 +12116,9 @@ class Sim {
     }
 
     M.rounds++;
+    // 38차: 집권 연장 조항은 그것을 원한 정부가 바뀌면 동력을 잃는다 — 예전엔 공화당 대통령 때 시작한 연임 제한 폐지가
+    // 민주당 정부로 바뀐 뒤 양당 모두 '여당 몫'으로 찬성해 73%로 통과했다
+    if(M.gov0!=null && this.govCoalition[0]!==M.gov0 && M.items.some(it=>it.key==='limit'||it.key==='term')){ this._endMoment('정권이 바뀌어 동력을 잃었다'); return; }
     // 지지 계산: 각 조항에 대한 정당별 선호를 합산
     const T=this.totalSeats;
     const backing=()=>{
@@ -12088,7 +12126,10 @@ class Sim {
       for(const p of this.parties){
         if(p.id<0||!p.seats) continue;
         let score=0;
-        for(const it of M.items) score += this._itemPref(p, it.key);
+        // 38차: 집권 연장 조항(연임 제한 폐지, 임기 연장)은 야당에게 존망이 걸린 일이라 다른 조항으로 사지 못한다.
+        // 예전엔 미국 프리셋에서 공화당이 끼워 넣은 조항 하나에 넘어가 4년 만에 수정헌법 22조가 폐지되고 한 대통령이 4선을 했다
+        const inG=this.govCoalition.includes(p.id);
+        for(const it of M.items){ const v=this._itemPref(p, it.key); score += (!inG && v<0 && (it.key==='limit'||it.key==='term'))? v*3 : v; }
         if(score>0.05) yes+=p.seats;
       }
       return yes/T;
@@ -13228,7 +13269,7 @@ class Sim {
       const chance = clamp(0.30 + prestige + (m.ambition??0.5)*0.25 - away*0.04, 0, 0.75);
       if(rnd()<chance){
         p.exiles.splice(i,1);
-        m.age = (m.age||45) + away;
+        if(this._mpAge) this._mpAge(m); else m.age = (m.age||45) + away;   // 38차: 출생연도로
         if((m.age||45) > (this.tune?this.tune.retireAge:62)+8) return null;
         return m;
       }
@@ -14919,6 +14960,31 @@ class Sim {
       eu27: { order:'fs', label:'유럽연합', mix:['de','fr','es','en','sl','hu','gr'] },
       eu: { order:'fs', label:'유럽 혼합', mix:['en','fr','de','es','pt'] },
 
+      // 38차: 현대 국가용 — 예전엔 이탈리아가 스페인 이름, 네덜란드와 덴마크가 독일 이름, 이스라엘과 터키가 아랍 이름이었다
+      it: { order:'fs', label:'이탈리아',
+        g1:['Giuseppe','Giovanni','Antonio','Mario','Luigi','Francesco','Alessandro','Matteo','Lorenzo','Andrea','Marco','Paolo','Sergio','Enrico','Romano','Silvio',
+            'Giorgia','Elly','Laura','Maria','Anna','Francesca','Chiara','Emma','Teresa','Rosy','Mara','Daniela'],
+        sur:['Rossi','Russo','Ferrari','Esposito','Bianchi','Romano','Colombo','Ricci','Marino','Greco','Bruno','Gallo','Conti','De Luca','Mancini','Costa','Giordano','Lombardi','Moretti','Barbieri','Fontana','Santoro','Caruso','Ferri'] },
+      nl: { order:'fs', label:'네덜란드',
+        g1:['Jan','Pieter','Willem','Hendrik','Mark','Frans','Geert','Sigrid','Dilan','Caroline','Rob','Wopke','Jesse','Lilian','Hugo','Dick','Klaas','Femke','Kees','Ruud','Joost','Esther','Anouk','Sanne','Thijs','Bram'],
+        sur:['de Jong','Jansen','de Vries','van den Berg','van Dijk','Bakker','Visser','Smit','Meijer','de Boer','Mulder','de Groot','Bos','Vos','Peters','Hendriks','van Leeuwen','Dekker','Brouwer','de Wit','Dijkstra','Kuipers','Verhoeven','Timmermans'] },
+      he: { order:'fs', label:'이스라엘',
+        g1:['David','Moshe','Yosef','Avraham','Yitzhak','Benjamin','Ehud','Yair','Naftali','Benny','Gideon','Avigdor','Itamar','Bezalel','Ariel','Uri',
+            'Golda','Tzipi','Merav','Ayelet','Miri','Orit','Shelly','Michal','Noa','Tamar'],
+        sur:['Cohen','Levi','Mizrahi','Peretz','Biton','Dahan','Friedman','Katz','Ben-David','Azoulay','Shapira','Gabai','Ohana','Avraham','Golan','Barak','Lapid','Bennett','Sa\'ar','Eisenkot','Smotrich','Deri','Edelstein','Horowitz'] },
+      tr: { order:'fs', label:'튀르키예',
+        g1:['Mehmet','Mustafa','Ahmet','Ali','Hüseyin','Hasan','İbrahim','Murat','Kemal','Recep','Devlet','Ekrem','Mansur','Selahattin','Ümit','Bülent',
+            'Ayşe','Fatma','Meral','Tansu','Canan','Zeynep','Elif','Pervin'],
+        sur:['Yılmaz','Kaya','Demir','Şahin','Çelik','Yıldız','Yıldırım','Öztürk','Aydın','Özdemir','Arslan','Doğan','Kılıç','Aslan','Çetin','Kara','Koç','Kurt','Özkan','Şimşek','Polat','Erdem','Aksoy','Bahçeli'] },
+      nordm: { order:'fs', label:'북유럽(현대)',
+        g1:['Lars','Anders','Erik','Per','Magnus','Olof','Stefan','Jonas','Mette','Magdalena','Ulf','Jens','Helle','Erna','Ingvar','Annie','Ebba','Jimmie','Nooshi','Karin','Mona','Lena','Sanna','Kristian','Bjarni','Katrín'],
+        sur:['Andersson','Johansson','Karlsson','Nilsson','Eriksson','Larsson','Olsen','Hansen','Jensen','Nielsen','Pedersen','Kristiansen','Løkke','Frederiksen','Støre','Solberg','Löfven','Kristersson','Åkesson','Busch','Sigurðsson','Jakobsdóttir','Lindberg','Holm'] },
+      fi: { order:'fs', label:'핀란드',
+        g1:['Juha','Antti','Matti','Sanna','Petteri','Jussi','Li','Riikka','Paavo','Mika','Timo','Annika','Kimmo','Ville','Anna-Maja','Elina','Jari','Tuula'],
+        sur:['Korhonen','Virtanen','Mäkinen','Nieminen','Mäkelä','Hämäläinen','Laine','Heikkinen','Koskinen','Järvinen','Lehtonen','Orpo','Marin','Purra','Halla-aho','Rinne','Sipilä','Stubb'] },
+      pl: { order:'fs', label:'폴란드',
+        g1:['Piotr','Krzysztof','Andrzej','Tomasz','Paweł','Jarosław','Donald','Mateusz','Szymon','Władysław','Rafał','Adrian','Agnieszka','Anna','Małgorzata','Beata','Ewa','Katarzyna','Joanna','Barbara'],
+        sur:['Nowak','Kowalski','Wiśniewski','Wójcik','Kowalczyk','Kamiński','Lewandowski','Zieliński','Szymański','Woźniak','Dąbrowski','Kozłowski','Jankowski','Mazur','Kwiatkowski','Krawczyk','Kaczmarek','Piotrowski','Grabowski','Zając'] },
       in: { order:'fs', label:'인도',
         g1:['Rajesh','Anil','Vikram','Suresh','Arjun','Ravi','Sanjay','Deepak','Manoj','Ashok',
             'Priya','Anita','Kavita','Meera','Sunita','Rekha','Neha','Pooja','Divya','Shalini',
@@ -14934,6 +15000,10 @@ class Sim {
     if(this._nameBanks[k]) this._nameCulture=k;
     return this.nameCulture;
   }
+  // 나라 코드 → 인명 문화권(38차: 한 곳에 모았다)
+  static NAME_CC={KR:'ko',JP:'ja',US:'en',GB:'en',IE:'en',CA:'en',AU:'en',NZ:'en',ZA:'en',DE:'de',AT:'de',CH:'de',FR:'fr',BE:'nl',ES:'es',RU:'ru',
+    IT:'it',NL:'nl',HU:'hu',TR:'tr',DK:'nordm',SE:'nordm',NO:'nordm',IS:'nordm',FI:'fi',IL:'he',PL:'pl',CZ:'sl',SK:'sl',HR:'sl',SI:'sl',BG:'sl',MD:'ru',GR:'gr',
+    BR:'br',PT:'pt',MX:'es',AR:'es',CL:'es',CO:'es',PE:'es',UY:'es',EC:'es',BO:'es',IN:'in',ID:'jv',TW:'zh',CN:'zh'};
   nameCultureList(){
     return Object.entries(this._nameBanks).map(([k,v])=>({key:k, label:v.label}));
   }
@@ -16016,7 +16086,7 @@ class Sim {
     runners.sort((a,b)=>b.pct-a.pct);
 
     const W=runners[0], RU=runners[1];
-    const margin = RU? W.pct-RU.pct : 100;
+    const margin = RU? W.pct-RU.pct : 100;   // 1차 격차(결선을 치를지 가른다)
     // 결선 — 과반 미달이면 상위 2인
     // 결선 — 과반 미달이고 2위와 격차가 작을 때만.
     // 1위가 압도적이면 결선을 치를 이유가 없다.
@@ -16040,8 +16110,11 @@ class Sim {
       runners[0].pct2=(runners[0]===b?bv:av)/t2*100;
       runners[1].pct2=(runners[1]===b?bv:av)/t2*100;
     }
-    const win=runners[0];
+    const win=runners[0], los=runners[1];
     const upset = runoff && win!==W;
+    // 38차: 결선으로 뒤집히면 진 쪽도 바뀐다. 예전엔 1차 2위(RU)를 패자로 기억해, 결선에서 이긴 계파가 '접전 패배 계파'로 남아
+    // 분열 출마 압력까지 받았다(1차 37.4 대 33.8, 결선 51.9로 역전된 '다' 계파)
+    const fMargin = runoff && los? Math.abs((win.pct2||0)-(los.pct2||0)) : margin;
 
     // 결과 반영 — 당 노선이 승자 계파 쪽으로 당겨진다
     const wf=(party.factions||[]).find(f=>f.name===win.fac);
@@ -16053,18 +16126,18 @@ class Sim {
     if(win.mp) party.leader=win.mp;
 
     // 패배 계파의 반발 — 격차가 작을수록 승복이 어렵다
-    const closeRace = margin<8;
-    if(closeRace && RU) party._closeLoss={fac:RU.fac, tick:this.tick, margin};   // 분열 출마 압력(10-schism.js)
+    const closeRace = fMargin<8;
+    if(closeRace && los) party._closeLoss={fac:los.fac, tick:this.tick, margin:fMargin};   // 분열 출마 압력(10-schism.js)
     let defect=false;
-    if(closeRace && RU && rnd()<0.22){
+    if(closeRace && los && rnd()<0.22){
       defect=true;
-      const lf=(party.factions||[]).find(f=>f.name===RU.fac);
+      const lf=(party.factions||[]).find(f=>f.name===los.fac);
       if(lf) lf.rad=clamp((lf.rad||0.3)+0.12);      // 비주류 급진화
     }
     // 진 쪽의 불만 — 인물 중심 분당의 씨앗. 이념이 아니라 당권·후보 자리를 잃은 데서 나온다(경선 불복 탈당).
     // 제도화가 낮은 정당일수록 지지자가 당보다 인물에 묶여 있어 크고, 접전일수록 크다.
     // 개방형 예비선거는 유권자가 정한 결과라 승복이 쉽다. 쌓인 불만은 다음 공천에서 분당 경로로 이어진다.
-    if(RU){ const lf=(party.factions||[]).find(f=>f.name===RU.fac);
+    if(los){ const lf=(party.factions||[]).find(f=>f.name===los.fac);
       if(lf && !lf.dom){ const modeK = mode==='open'? 0.4 : mode==='member'? 0.8 : 1;
         // 판돈 — 거대 정당의 당권·후보 자리는 집권 기회다. 작은 당 경선에서 졌다고 당을 뛰쳐나갈 이유는 작다
         const stake=clamp((party.support||0)/0.25, 0.2, 1.2);
@@ -16075,8 +16148,23 @@ class Sim {
       y:this.year(), party:party.name, color:party.color, pid:party.id,
       kind:kind||'leader', mode, law:(law&&law!=='none')?law:null, runners:runners.map(r=>({
         name:r.name, fac:r.fac, pct:r.pct, pct2:r.pct2, share:r.share, charisma:r.charisma })),
-      runoff, upset, margin, winner:win.name, winFac:win.fac, defect,
+      runoff, upset, margin:fMargin, winner:win.name, winFac:win.fac, defect, loser:los? los.name : null, loserFac:los? los.fac : null,
     };
+    // 38차: 진 사람의 다음 선택 — 승복해 공동 선대위원장을 맡나, 자기 지역에서만 뛰나, 탈당해 따로 나가나.
+    // 접전일수록, 쌓인 불만이 클수록, 당이 제도화되지 않았을수록 승복이 어렵다(경선 불복). 본선 투표율과 다음 공천이 달라진다
+    if(los){ const lf=(party.factions||[]).find(f=>f.name===los.fac), g=lf? (lf.griev||0) : 0;
+      const pBolt=clamp((defect? 0.25 : 0.03) + g*0.10 + (1-(party.inst??0.4))*0.05, 0, 0.6);
+      const pLocal=clamp(0.20 + (closeRace? 0.15 : 0) + g*0.10, 0, 0.6);
+      const r=rnd(), next= r<pBolt? 'bolt' : r<pBolt+pLocal? 'local' : 'unite';
+      rec.after=next;
+      const until=this.lastElection+this.elecInterval+1;
+      party._rift={kind:next, until, k: next==='unite'? 1.015 : next==='local'? 0.975 : 0.95};
+      if(next==='unite' && lf) lf.griev=(lf.griev||0)*0.5;
+      if(next==='bolt' && lf){ lf.griev=clamp((lf.griev||0)+0.6, 0, 2); lf.rad=clamp((lf.rad||0.3)+0.06); }
+      (this.rivalries||(this.rivalries=[])).unshift({y:this.year(), pid:party.id, party:party.name, a:win.name, b:los.name, kind:next, margin:+fMargin.toFixed(1)});
+      if(this.rivalries.length>40) this.rivalries.pop();
+      if(los.mp && this._sagaEvent) this._sagaEvent(party, 'primary', `${los.name}, 경선 패배 뒤 ${next==='unite'? '승복해 공동 선대위원장' : next==='local'? '자기 지역에서만 선거운동' : '탈당 압박'}`);
+    }
     if(!this.primaries) this.primaries=[];
     this.primaries.unshift(rec);
     if(this.primaries.length>40) this.primaries.pop();
@@ -16086,11 +16174,15 @@ class Sim {
       `<b>${party.name} ${kind==='pres'?'대선 후보':'당대표'} 경선</b> — ${win.name}(${win.fac}) 승리`
       + (runoff? ` · 결선 ${(win.pct2||0).toFixed(1)}%` : ` · ${win.pct.toFixed(1)}%`)
       + (upset? ' <b>역전</b>' : closeRace? ' <b>초박빙</b>' : '')
-      + (defect? ' · 패배 계파 반발' : ''));
+      + (defect? ' · 패배 계파 반발' : '')
+      + (rec.after==='unite'? `. ${los.name}, 승복하고 공동 선대위원장` : rec.after==='local'? `. ${los.name}, 자기 지역에서만 선거운동` : rec.after==='bolt'? `. ${los.name} 쪽, 탈당 검토` : ''));
     this.chron(`${party.name} 경선: ${win.name}`);
     return rec;
   }
 
+  _riftMap(){ const M=new Map(); for(const p of this.parties){ const R=p._rift; if(R && this.tick<=R.until) M.set(p.id, R.k); } return M.size? M : null; }
+  // 두 사람이 예전 경선 맞수였나 — 조각 협상, 불신임 기록에 다시 쓴다
+  rivalryOf(a, b){ if(!a||!b) return null; return (this.rivalries||[]).find(r=>(r.a===a&&r.b===b)||(r.a===b&&r.b===a)) || null; }
   stepPrimaries(){
     if(!this.primaryOn) return;
     if(this.tick%12!==0) return;
@@ -17636,6 +17728,9 @@ class Sim {
     return this._gmDo(camp, 'opp', gov);
   }
   _grandMergerGov(){
+    // 38차: 비례제에선 합당할 까닭이 없다 — 연정으로 과반을 만들면 되고, 합친다고 의석이 늘지 않는다.
+    // 예전엔 이 조건이 야권 대통합에만 있어, 독일에서 기민련과 사민당이 '여권 합당'으로 한 당이 됐다(페데르센 지수 54)
+    if(!this._gmMajoritarian()) return false;
     // 대통령제에선 대통령의 당이 정부를 이끈다(1990 노태우의 민정당은 여소야대였다)
     const gc=this.govCoalition||[], presP=(this.govForm==='PRES'||this.govForm==='SEMI') && this.president? this.president.pid : null;
     const P=this._gmBig(), lead=P.find(p=>p.id===(presP!=null? presP : gc[0])); if(!lead) return false;
@@ -18504,6 +18599,504 @@ class Sim {
     return clamp(radRel*0.40 + trustRel*0.30 + ext*0.30 + Math.max(0,(p.anti||0)-0.3)*0.3, 0, 1);
   }
   radicalStatus(){ return {level:this.crisisLevel||0, shock:this.crisisShock||0, base:this._cb||null}; }
+  // ════════ 조각 협상 (38차) ════════
+  // 예전엔 총선 날 정부가 바로 섰다. 44번 30년을 돌려 정부 공백이 생긴 건 헝가리 한 판의 16개월이 전부였고, 선거 뒤 협상 기간은 한 번도 없었다.
+  // 현실은 벨기에 541일(2010~11), 네덜란드 299일(2021), 독일 171일(2017).
+  // 협상 기간은 '협상의 복잡도'로 정한다(Golder 2010, De Winter와 Dumont): 연정에 드는 당 수, 의회 분열(유효 정당 수),
+  // 연정 안의 이념 폭, 앞선 구성권이 실패한 횟수. 단독 과반이면 며칠이다.
+  // 그동안은 지난 정부가 과도 정부로 남는다. 큰 법안을 내지 못하고, 불신임과 해산도 없다.
+  // 아무도 과반을 못 만들면 소수 정부로 가거나, 드물게 의회를 해산하고 재선거를 치른다(스페인 2016, 이스라엘 2019~21).
+
+  // 선거 직후, 정부 조합이 정해진 뒤 부른다 — 협상이 며칠 걸릴지 정한다(아직 바꾸지는 않는다)
+  _formationPlan(o){
+    const {oldGov, lead, seats, maj, T, fLog, first, streak, F} = o;
+    const R=this.rs('form');
+    const plan=this.govCoalition.slice();
+    const real=plan.map(id=>this.parties.find(p=>p.id===id)).filter(p=>p && p.id>=0 && p.satelliteOf==null);
+    const fam=new Set(real.map(p=>this.blocOf? this.blocOf(p.id).map(x=>x.id).sort().join(',') : p.id));   // 자매당(기민련과 기사련)은 한 당으로
+    const nP=Math.max(1, fam.size);
+    const enp=(()=>{ const v=this.parties.filter(p=>p.id>=0).map(p=>(p.seats||0)/Math.max(1,T)); const h=v.reduce((a,x)=>a+x*x,0); return h>0? 1/h : 1; })();
+    let span=0; for(let a=0;a<real.length;a++) for(let b=a+1;b<real.length;b++) span=Math.max(span, this.partyDist(real[a].cent, real[b]));
+    const okAt=(fLog||[]).findIndex(l=>l.ok), fails= okAt<0? (fLog||[]).length : okAt;
+    let days;
+    if(nP===1 && seats>maj) days=2+R.rnd()*9;                                   // 단독 과반 — 며칠
+    else { const g=(()=>{ let u=0; while(u===0) u=R.rnd(); return Math.sqrt(-2*Math.log(u))*Math.cos(2*Math.PI*R.rnd()); })();
+      days=10*Math.exp(0.25*(nP-1) + 0.2*Math.max(0,enp-3) + 0.4*Math.min(span,2.5) + 0.5*fails + 0.45*g); }
+    if(F==='SEMI') days*=0.5;                                                   // 대통령이 총리를 지명한다
+    days=Math.round(clamp(days, 2, 600));
+    const minority = seats<=maj;
+    // 재선거 — 아무 구성권도 과반을 못 만들었고, 소수 정부를 받쳐 줄 의석도 모자랄 때
+    const repeat = minority && fails>=(fLog||[]).length && (fLog||[]).length>0 && seats<0.42*T && (this._repeatN||0)<2 && R.rnd()<0.3;
+    if(repeat) days=Math.max(days, 60);
+    const months = (oldGov.length && this.elections.length && !['PRES','ABSMON'].includes(F) && !(this.con.concordance||this.concordance))? Math.round(days/30) : 0;
+    return { plan, lead:lead.id, leadName:lead.name, seats, maj, days, months, repeat, minority,
+      first:{id:first.id, name:first.name, seats:first.seats||0, streak}, short:Math.max(0, Math.floor(maj)+1-(first.seats||0)),
+      rounds:(fLog||[]).slice(0,3), oldGov:oldGov.slice() };
+  }
+
+  // 기록을 남긴 뒤 부른다 — 협상이 한 달 넘게 걸리면 지난 정부를 과도 정부로 되돌려 놓는다
+  _formationStart(P, rec){
+    rec.formation={ days:P.days, months:P.months, rounds:P.rounds, first:P.first, short:P.short, lead:P.leadName, repeat:P.repeat, done:P.months===0, minority:P.minority };
+    if(P.months<=0){ this.formation=null; return; }
+    const care=P.oldGov.filter(id=>this.parties.some(p=>p.id===id));
+    if(!care.length){ rec.formation.done=true; rec.formation.months=0; this.formation=null; return; }
+    this.formation={ start:this.tick, end:this.tick+P.months, days:P.days, plan:P.plan, lead:P.lead, leadName:P.leadName, repeat:P.repeat, y:rec.y, care, first:P.first };
+    this.govCoalition=care.slice();
+    if(this.buildCabinet) this.buildCabinet();
+    const r1=P.rounds[0];
+    this.pushNews(3,'norm',`<b>조각 협상 시작</b>. ${r1? `구성권은 ${r1.fb!==r1.lead? `${r1.fb}(${r1.lead} 중심, ${r1.fbSeats}석)` : `${r1.lead}(${r1.fbSeats}석)`}` : '구성권 위임'}. 그동안 ${this._partyNames(care)} 정부가 과도 정부로 남는다`);
+  }
+
+  _partyNames(ids){ return Sim._josa(ids.map(id=>(this.parties.find(p=>p.id===id)||{}).name).filter(Boolean).slice(0,3).join('(과) '))||'지난'; }
+
+  // 매달 — 협상이 끝나면 새 정부를 세운다
+  stepFormation(){
+    const F=this.formation; if(!F) return;
+    if(this.tick<F.end) return;
+    this.formation=null;
+    const rec=this.elections.find(e=>e.y===F.y && e.formation && !e.formation.done);
+    if(rec) rec.formation.done=true;
+    if(F.repeat){
+      this._repeatN=(this._repeatN||0)+1;
+      this.pushNews(4,'sev2',`<b>조각 실패, 재선거</b>. ${F.days}일 동안 누구도 과반을 만들지 못해 의회를 해산했다`);
+      this.chron(`조각 실패: ${F.days}일 협상 끝에 의회 해산, 재선거`);
+      this.lastElection=this.tick-this.elecInterval;   // 다음 틱에 총선(전략적 해산과 같은 길)
+      return;
+    }
+    this._repeatN=0;
+    let plan=F.plan.filter(id=>this.parties.some(p=>p.id===id));
+    if(!plan.length) plan=this.govCoalition.slice();
+    const before=this.govCoalition[0];
+    this.govCoalition=plan; this.govSince=this.tick;
+    if(this.enforceBlocIntegrity) this.enforceBlocIntegrity();
+    if(this.buildCabinet) this.buildCabinet();
+    const G=this.govCoalition.map(id=>this.parties.find(p=>p.id===id)).filter(Boolean), seats=G.reduce((a,p)=>a+(p.seats||0),0);
+    const T=Math.max(1,this.totalSeats||1), changed=G.length && G[0].id!==before;
+    const notFirst=F.first && G.length && G[0].id!==F.first.id && !G.some(p=>p.id===F.first.id);
+    const parts=G.map(p=>`${p.name} ${p.seats||0}`).join(' + ');
+    this.pushNews(4, changed? 'sev2':'norm', `<b>${F.days}일 만에 정부 출범</b>. ${G[0]? G[0].name : '?'} 주도 ${G.length>1? '연립' : '단독'} 정부 (${parts} = ${seats}석${seats>T/2? '' : ', 소수 정부'})${notFirst? `. 제1당 ${F.first.name}(${F.first.seats}석)은 야당이 됐다` : ''}`);
+    this.chron(`조각: ${F.days}일 협상 끝에 ${G[0]? G[0].name : '?'} 주도 정부 (${seats}석)${changed? ', 정권 교체' : ''}${notFirst? Sim._josa(`, 제1당 ${F.first.name}(은) 야당`) : ''}`);
+  }
+
+  // 정치 탭 상태 줄
+  formationStatus(){
+    const F=this.formation; if(!F) return null;
+    const d=Math.round((this.tick-F.start)*30.4);
+    return { day:d, care:this._partyNames(F.care), lead:F.leadName, first:F.first };
+  }
+  // ════════ 지역구 후보의 얼굴 (38차) ════════
+  // 예전엔 의원 명부(rebuildMPs)가 정당의 의석 수만 받아 다선 순으로 채웠다. 지역구 화면에서 본 당선자가 국회에 들어간다는 보장이 없었고,
+  // 지역구 후보는 지역(주) 단위 공천자 하나라 같은 지역의 선거구 수십 곳이 같은 이름이었다.
+  // 이제 선거구마다 후보가 있고, 이긴 사람이 그 자리 의원이 된다. 진 사람은 그 선거구를 기억한다.
+  // 다음에 같은 당이 같은 선거구에 그 사람을 다시 내면 재대결이고, 이번엔 이기면 설욕이다.
+  //
+  // dCand['당id:선거구'] = {name, born, lost:{y, to, margin}|null}
+
+  _dcKey(pid, d){ return pid+':'+d; }
+
+  // 선거 직후, 의원 명부를 다시 만들기 전에 부른다 — 선거구마다 당선자와 2위 후보의 이름을 정한다
+  _assignDistrictCands(prevMps){
+    const DR=this.districtResults||[]; if(!DR.length) return null;
+    if(!this.dCand) this.dCand={};
+    const Y=this.year(), DC=this.dCand, used=new Set(), retire=(this.tune? this.tune.retireAge : 62)+8;
+    const incOf=new Map(); for(const m of (prevMps||[])) if(m.dist!=null) incOf.set(this._dcKey(m.pid, m.dist), m);
+    const pick=(pid, x, wonNow)=>{
+      const k=this._dcKey(pid, x.d), inc=incOf.get(k);
+      if(inc && !used.has(inc.name) && this._mpAge(inc)<=(this.tune? this.tune.retireAge : 62)+6){ used.add(inc.name); return {name:inc.name, inc:true, mp:inc}; }   // 고령 현역은 물러난다
+      const old=DC[k];
+      if(old && !used.has(old.name) && Y-(old.born||Y-50)<retire && this.rs('dcand').rnd()<0.6){ used.add(old.name); return {name:old.name, again:true}; }   // 같은 사람이 같은 곳에 다시 나온다
+      const p=this.parties.find(q=>q.id===pid), nom=p && p.nominees && p.nominees[x.reg];
+      if(nom && !used.has(nom.name) && !(prevMps||[]).some(m=>m.name===nom.name && m.pid!==pid)){ used.add(nom.name); return {name:nom.name}; }
+      let nm=this._politicianName(), g=0; while(used.has(nm) && g++<12) nm=this._politicianName();
+      if(used.has(nm)){ const R=this.rs('dcand'); nm= /[A-Za-z]/.test(nm)? nm.replace(' ', ' '+'ABCDEFGHJKLMNPRSTW'[(R.rnd()*18)|0]+'. ') : nm+'('+(2+((R.rnd()*8)|0))+')'; }   // 이름이 모자라면 가운데 머리글자로 가른다
+      used.add(nm); return {name:nm};
+    };
+    const rematch=[];
+    for(const x of DR){
+      if((x.mag||1)!==1 || x.win==null || x.win<0) continue;
+      const W=pick(x.win, x, true), R=(x.ruId!=null && x.ruId>=0)? pick(x.ruId, x, false) : null;
+      x.wName=W.name; x.wInc=!!W.inc; x.wAgain=!!W.again; if(R){ x.rName=R.name; x.rInc=!!R.inc; x.rAgain=!!R.again; }
+      const margin=(x.wPct||0)-(x.ruPct||0);
+      const kW=this._dcKey(x.win, x.d), prevW=DC[kW];
+      // 설욕 — 지난번 여기서 진 사람이, 그때 이긴 사람을 이번에 꺾었다
+      if(prevW && prevW.name===W.name && prevW.lost && R && prevW.lost.to===R.name){
+        x.revenge={y:prevW.lost.y, margin:prevW.lost.margin};
+        rematch.push({d:x.d, reg:x.reg, w:W.name, r:R.name, y:prevW.lost.y, m:prevW.lost.margin, now:margin, pid:x.win});
+      }
+      DC[kW]={name:W.name, born:(DC[kW] && DC[kW].name===W.name)? DC[kW].born : (W.mp && W.mp.born) || Y-(40+((this.rs('dcand').rnd()*20)|0)), lost:null};
+      if(R){ const kR=this._dcKey(x.ruId, x.d), o=DC[kR];
+        DC[kR]={name:R.name, born:(o && o.name===R.name)? o.born : (R.mp && R.mp.born) || Y-(35+((this.rs('dcand').rnd()*20)|0)), lost:{y:Y, to:W.name, margin:+margin.toFixed(1)}}; }
+    }
+    // 오래된 기억은 정리한다(선거구 재획정으로 사라진 곳)
+    const live=new Set(DR.map(x=>x.d)); for(const k in DC){ const d=+k.split(':')[1]; if(!live.has(d)) delete DC[k]; }
+    if(rematch.length){
+      const best=rematch.sort((a,b)=>a.m-b.m)[0], p=this.parties.find(q=>q.id===best.pid);
+      this.pushNews(2,'norm',`<b>설욕전</b>. ${best.w}${p? `(${p.name})` : ''}, ${Y-best.y}년 전 ${best.m.toFixed(1)}%p 차로 졌던 상대 ${best.r}에게 같은 선거구에서 이겼다${rematch.length>1? `. 이번 총선 설욕 ${rematch.length}곳` : ''}`);
+      if(p && this._sagaEvent) this._sagaEvent(p, 'revenge', `${best.w}, ${Y-best.y}년 만의 설욕`);
+    }
+    return DR;
+  }
+  // 의원 나이는 출생연도로 — 예전엔 재선할 때마다 헌법상 임기를 더해, 1년 만의 조기 총선에도 네 살을 먹었다
+  _mpAge(m){ if(m.born==null) m.born=this.year()-(m.age||45); m.age=this.year()-m.born; return m.age; }
+  _sysDCand(){}
+  // ════════ 투표율의 제도 요인과 중간선거 (38차) ════════
+  // 투표율은 사람(관심, 학력, 나이)만이 아니라 제도가 가른다(Blais 2006, Geys 2006).
+  //   비례성: 비례대표제는 다수제보다 몇 %p 높다 — 표가 죽지 않으니 나갈 까닭이 있다(Blais와 Carty 1990)
+  //   선거의 무게: 대통령제의 '중간선거'는 대선과 같이 치를 때보다 훨씬 낮다(미국 대선 해 60%대, 중간선거 40%대)
+  //   등록: 유권자가 스스로 등록해야 하면(미국) 자동 등록보다 낮다
+  // 중간선거에서 대통령의 당은 거의 늘 진다(미국 1934년 이후 하원 중간선거 22번 중 20번).
+  //   균형 투표: 대통령을 견제하려고 온건한 유권자가 반대당에 표를 준다(Alesina와 Rosenthal)
+  //   급등과 쇠퇴: 대선 바람에 나왔던 주변 유권자가 중간선거엔 안 나온다(Campbell 1960)
+  // 예전엔 미국 하원 선거 투표율이 해마다 70% 그대로였고, 대통령 당이 30년 동안 하원 득표 55%를 지켰다.
+
+  _isMidterm(){
+    const F=this.govForm; if(!(F==='PRES'||F==='SEMI') || !this.president || !(this.presInterval>0)) return false;
+    const C=this.con, aligned=!(C.presOffset>0) && this.presInterval % this.elecInterval===0;
+    const presDue=this.lastPresElection===undefined || this.lastPresElection<-900 || this.tick-this.lastPresElection>=this.presInterval-1;
+    return !(aligned && presDue);
+  }
+  // 총선 투표 직전에 한 번 — 투표율 배율과 중간선거 맥락
+  _turnoutCtx(){
+    const C=this.con, thr=this.effThreshold? this.effThreshold() : 20;
+    let k=1 + 0.08*(1-clamp(thr/37.5, 0, 1)) - 0.03;                 // 비례 +5%, 소선거구 −3%
+    if(C.voterReg==='self') k*=0.88;                                   // 자기 등록제
+    if(this._voteFatigue){ const n=this._voteFatigue(); if(n>2) k*=clamp(1-0.015*(n-2), 0.78, 1); }   // 투표 피로 — 국민발안이 잦으면(스위스)
+    if(this.con.concordance || this.concordance) k*=0.85;   // 선거가 정부를 바꾸지 못하면(스위스 마법의 공식) 덜 나온다(Franklin)
+    const mid=this._isMidterm();
+    if(mid) k*= this.govForm==='PRES'? 0.80 : 0.88;                   // 대선 없는 총선은 무게가 덜하다
+    let pres=null, opp=null;
+    if(mid){ pres=this.president.pid;
+      const o=this.parties.filter(p=>p.id>=0 && p.id!==pres && !(this.blocOf && this.blocOf(pres).some(x=>x.id===p.id))).sort((a,b)=>(b.support||0)-(a.support||0))[0];
+      opp=o? o.id : null; }
+    return { k, mid, pres, opp };
+  }
+  // 시민 하나 — 중간선거면 대통령 당 지지자 일부가 반대당으로 균형을 맞추거나(온건, 당 일체감 약함) 집에 있는다(관심 낮음)
+  _midtermVoter(i, pid, X){
+    if(!X || !X.mid || pid!==X.pres) return {pid, k:1};
+    const pidS=this.partyID? (this.partyID[i]||0) : 0.5, lr=Math.abs(this.radical? this.radical[i] : 0.3);
+    if(X.opp!=null && rnd()<0.12*(1-pidS)*(1-clamp(lr*1.5,0,0.8))) return {pid:X.opp, k:1};   // 균형 투표
+    return {pid, k: 0.90+0.10*this.polInterest[i]};                                           // 급등과 쇠퇴
+  }
+  // ════════ 예산과 국민발안 (38차) ════════
+  //
+  // ① 예산. 해마다 의회가 예산을 통과시켜야 정부가 돈을 쓴다. 통과 못 하면 무슨 일이 일어나는지는 헌법이 정한
+  //    '되돌아갈 자리'(Tsebelis)가 가른다(con.budgetRev).
+  //      prev     지난해 예산을 그대로 집행한다(독일 잠정 예산, 한국 준예산) — 새 정책은 못 하지만 정부는 돈다
+  //      shutdown 지출 권한이 끊긴다(미국) — 연방정부 일부가 문을 닫고, 길어질수록 경제와 책임 공방이 커진다
+  //      exec     정부안이 그대로 효력을 갖는다(칠레) — 의회가 막을 수 없다
+  //    내각제에선 예산 부결이 곧 불신임이다. 소수 정부가 예산을 못 넘기면 조기 총선이 흔하다(캐나다, 덴마크).
+  //    대통령제에선 분점정부와 양극화가 셧다운을 부른다(미국 2013, 2018~19).
+  //
+  // ② 국민발안(con.initiative). 시민이 서명을 모아 정부가 다루지 않는 쟁점을 직접 국민투표에 올린다.
+  //      swiss  스위스 — 10만 명 서명, 국민과 칸톤(지역)의 이중 과반. 해마다 여러 건, 통과율 10% 남짓
+  //      abrog  이탈리아 폐지 국민투표 — 법을 없애자는 발의, 투표율 50%를 넘어야 유효(1997년 이후 대부분 무효)
+  //    선거와 투표가 잦으면 투표율이 떨어진다(Franklin, 스위스 총선 45%) — 최근 4년의 발안 투표 수가 총선 투표율을 깎는다.
+
+  stepBudget(){
+    // 무책임 정당 비난 — 셧다운의 책임이 남아 서서히 옅어진다
+    for(const p of this.parties) if(p._blame){ p._blame*=0.93; if(p._blame<0.005) p._blame=0; }
+    if(this.tick%12!==9) return;
+    if(['ONE','MIL'].includes(this.regime) || this.govForm==='ABSMON' || !this.parties.some(p=>(p.seats||0)>0) || !this.govCoalition.length) return;
+    const R=this.rs('budget'), C=this.con, rev=C.budgetRev||'prev', F=this.govForm;
+    const T=Math.max(1,this.totalSeats||1), maj=T*clamp(C.majority??0.5,0.3,0.7);
+    const seatOf=ids=>ids.reduce((a,id)=>a+((this.parties.find(p=>p.id===id)||{}).seats||0),0);
+    const gs=seatOf(this.govCoalition) + 0.9*seatOf(this.confSupply||[]);
+    const polar=clamp((this.S.polarization??30)/100, 0, 1);
+    const log=(o)=>{ (this.budgetLog||(this.budgetLog=[])).unshift(Object.assign({y:this.year()}, o)); if(this.budgetLog.length>40) this.budgetLog.pop(); };
+    if(this.formation){ log({kind:'caretaker'}); this.pushNews(2,'norm','<b>예산</b>. 조각 협상 중이라 과도 정부가 지난해 예산을 이어 집행한다'); return; }
+    const pres=F==='PRES' || F==='SEMI';
+    // 의회 다수가 정부 편인가 — 대통령제는 상원 권한이 크면 상원도 본다
+    const senT=(this.senate||[]).reduce((a,x)=>a+x.seats,0), govSen=(this.senate||[]).filter(x=>this.govCoalition.includes(x.id)).reduce((a,x)=>a+x.seats,0);
+    const senBlock= C.senate!=='NONE' && senT>0 && (C.senPower??0.5)>=0.4 && govSen<=senT*0.5;
+    const short= gs<=maj || (pres && senBlock);
+    if(!short){ log({kind:'pass'}); return; }
+    // 협상이 깨질 확률 — 의석이 모자랄수록, 양극화가 클수록
+    const gap=clamp((maj-gs)/T, 0, 0.5);
+    const pFail= pres? clamp(0.10 + polar*0.45 + gap*0.6, 0, 0.75) : clamp(0.08 + gap*1.6 + polar*0.15, 0, 0.6);
+    if(R.rnd()>=pFail){ log({kind:'deal'}); this.pushNews(2,'norm',`<b>예산 합의</b>. 정부는 과반이 없어 ${pres? '의회 다수' : '야당 일부'}와 주고받아 예산을 넘겼다`); if(this.porkSpent!=null) this.porkSpent+=1; return; }
+    const lead=this.parties.find(p=>p.id===this.govCoalition[0]);
+    if(!pres){
+      // 내각제 — 예산 부결은 신임 상실이다
+      log({kind:'defeat'});
+      this.pushNews(4,'sev2',`<b>예산안 부결</b>. ${lead? lead.name : '정부'} 소수 정부가 예산을 넘기지 못했다. 신임 상실, 의회 해산`);
+      this.chron(`예산안 부결로 의회 해산 (${lead? lead.name : '정부'})`);
+      this.S.stability=clamp(this.S.stability-4,0,100);
+      if(!this.formation) this.lastElection=this.tick-this.elecInterval;   // 조기 총선
+      return;
+    }
+    if(rev==='exec'){ log({kind:'exec'}); this.pushNews(2,'norm','<b>예산</b>. 의회가 예산을 넘기지 못해 헌법대로 정부안이 효력을 얻었다'); return; }
+    if(rev==='prev'){ log({kind:'prev'}); this.lastAct=this.tick;   // 새 정책 동력이 묶인다
+      this.pushNews(3,'sev2','<b>예산 교착</b>. 의회가 예산을 넘기지 못해 지난해 예산으로 집행한다. 새 사업은 멈췄다');
+      this.S.stability=clamp(this.S.stability-1.5,0,100); return; }
+    // 셧다운 — 길이는 양극화가 늘린다
+    const weeks=Math.max(1, Math.round(1 + R.rnd()*3 + polar*4));
+    this.S.economy*=(1-0.0012*weeks); this.S.stability=clamp(this.S.stability-weeks*0.8,0,100);
+    // 책임은 중위 유권자에게서 더 먼 쪽이 더 많이 진다(2013년 공화당)
+    const presP=this.president? this.parties.find(p=>p.id===this.president.pid) : lead;
+    const opp=this.parties.filter(p=>p.id>=0 && p!==presP && !this.govCoalition.includes(p.id)).sort((a,b)=>(b.seats||0)-(a.seats||0))[0];
+    if(presP && opp){ const dP=Math.abs(this.lr(presP.cent)), dO=Math.abs(this.lr(opp.cent)), wO=clamp(0.5+(dO-dP)*0.25, 0.2, 0.8);
+      opp._blame=(opp._blame||0)+0.012*weeks*wO; presP._blame=(presP._blame||0)+0.012*weeks*(1-wO);
+      log({kind:'shutdown', weeks, blame:wO>0.5? opp.name : presP.name});
+      this.pushNews(4,'sev3',`<b>정부 셧다운 ${weeks}주</b>. ${presP.name} 대통령과 ${opp.name} 의회 다수가 예산에 합의하지 못했다. 여론은 ${wO>0.5? opp.name : presP.name} 쪽에 책임을 더 묻는다`);
+      this.chron(`정부 셧다운 ${weeks}주`); }
+  }
+
+  // ── 국민발안 ──
+  stepInitiative(){
+    const mode=this.con.initiative; if(!mode || mode==='none') return;
+    if(this.tick%12!==4 || !this.issuesOn || !(this.issues||[]).length) return;
+    if(['ONE','MIL'].includes(this.regime)) return;
+    const R=this.rs('initiative');
+    const tries= mode==='swiss'? 3 : 1;
+    const zv=new Float64Array(6);
+    for(let t=0;t<tries;t++){
+      if(mode==='abrog' && R.rnd()<0.5) break;
+      // 어느 쟁점? 현저성이 높고, 정부 입장과 시민 평균이 어긋나는 것
+      const gov=this.govPolicy? this.govPolicy() : null;
+      const cand=this.issues.filter(it=>it.sal>0.2 && (this.tick-(it.lastInit||-999))>=24);
+      if(!cand.length) return;
+      const meanOn=it=>{ let s=0,n=0; for(let i=0;i<N;i+=5){ if(this.age[i]<(this.con.voteAge||18)) continue; this.zvec(i,zv); s+=clamp(zv[it.axis]*1.6,-1,1); n++; } return n? s/n : 0; };
+      let best=null, bs=-1, bm=0;
+      for(const it of cand){ const m=meanOn(it), g=gov? clamp(((gov.cent||gov)[it.axis]||0)*1.6,-1,1) : 0, sc=it.sal*(0.3+Math.abs(m-g)) + R.rnd()*0.15; if(sc>bs){ bs=sc; best=it; bm=m-g; } }
+      if(!best) return;
+      best.lastInit=this.tick;
+      // 발의 방향: 정부 입장에서 시민 쪽으로. 폐지 국민투표는 정부 쪽 법을 없애자는 것이라 같은 방향이다
+      const dir= bm>=0? 1 : -1;
+      // 찬성 — 그 방향을 원하는 시민 비율. 현상 유지 편향(캠페인 동안 찬성이 빠진다, Swiss 평균 −10%p)
+      let yes=0, cast=0, regY=new Float64Array(NREG), regN=new Float64Array(NREG), adults=0;
+      const tq= mode==='abrog'? 0.20+best.sal*0.35 : 0.30+best.sal*0.25;   // 쟁점이 뜨거울수록 나온다
+      for(let i=0;i<N;i++){ if(this.age[i]<(this.con.voteAge||18)) continue; adults++;
+        if(R.rnd() > tq*(0.6+this.polInterest[i]*0.8)) continue;
+        this.zvec(i,zv); const st=clamp(zv[best.axis]*1.6,-1,1)*dir;
+        const y= st > 0.15 + 0.15*(1-this.openness[i]);   // 바꾸려면 현상 유지 쪽 문턱을 넘어야 한다
+        cast++; if(y){ yes++; regY[this.region[i]]++; } regN[this.region[i]]++; }
+      const pct=cast? yes/cast*100 : 0, turnout=adults? cast/adults*100 : 0;
+      let regionsYes=0, regionsAll=0; for(let r=0;r<NREG;r++){ if(regN[r]<5) continue; regionsAll++; if(regY[r]/regN[r]>0.5) regionsYes++; }
+      const quorumOK = mode!=='abrog' || turnout>=50;
+      const doubleOK = mode!=='swiss' || regionsYes*2>regionsAll;
+      const passed = pct>50 && quorumOK && doubleOK;
+      const name = mode==='abrog'? `${best.name} 관련 법 폐지` : `${best.name} ${dir>0? '확대' : '억제'} 발안`;
+      (this.initLog||(this.initLog=[])).unshift({y:this.year(), t:this.tick, name, key:best.key, dir, pct:+pct.toFixed(1), turnout:+turnout.toFixed(1), regionsYes, regionsAll, passed, why: passed? null : !quorumOK? 'quorum' : !doubleOK? 'regions' : 'no'});
+      if(this.initLog.length>40) this.initLog.pop();
+      if(passed){ if(this._issueEffect) this._issueEffect(best, dir); best.sal=clamp(best.sal-0.3,0,1);
+        this.pushNews(3,'pos',`<b>국민발안 가결</b>. ${name}, 찬성 ${pct.toFixed(1)}%${mode==='swiss'? `, 지역 ${regionsYes}/${regionsAll}` : ''} (투표율 ${turnout.toFixed(0)}%)`);
+        this.chron(`국민발안 가결: ${name} (${pct.toFixed(0)}%)`); }
+      else { this.pushNews(2,'norm',`<b>국민발안 부결</b>. ${name}, 찬성 ${pct.toFixed(1)}%${!quorumOK? `, 투표율 ${turnout.toFixed(0)}%로 정족수 50% 미달, 무효` : !doubleOK? `, 국민 과반이지만 지역 과반(${regionsYes}/${regionsAll}) 미달` : ''}`);
+        best.sal=clamp(best.sal-0.1,0,1); }
+    }
+  }
+  // 최근 4년 국민발안 투표 수 — 총선 투표율의 '투표 피로'
+  _voteFatigue(){ const L=this.initLog||[]; let n=0; for(const x of L){ if(this.tick-(x.t??-1e9)<=48) n++; } return n; }
+  // ════════ 전쟁의 시대 (39차) ════════
+  // 38차까지 전쟁은 나라 쌍마다 분기마다 같은 주사위였다(기억 없는 과정). 사건이 시간에 고르게 흩뿌려져, 전쟁이 전쟁을 부르는 시기(1910~45)와
+  // 오래 조용한 시기(1871~1914 서유럽, 1945년 이후 강대국 사이)가 번갈아 오지 않았다. 이웃끼리는 싸우지도 않았다.
+  // 시대를 정해 넣지 않고 일반 규칙으로 만든다.
+  //   ① 세계 긴장(this.wten.E): 전쟁(우리 것이든 이웃끼리든), 국제 위기, 경제 위기, 군비가 올리고 반감기 약 4년으로 식는다.
+  //      국제 위기는 긴장이 높을수록 잦다 — 자기 흥분 과정(호크스). 전쟁 확률은 (1+E)에 비례한다. 전쟁의 전염(Most와 Starr, Siverson과 Starr)
+  //   ② 전쟁 피로(f.weary, this.weary): 길고 비싸게 싸운 나라는 개전 의지가 꺾이고 반감기 10년으로 풀린다(1918년 뒤의 영국과 프랑스).
+  //      진 나라는 땅을 잃으면 실지 회복 압력(10-war.js _foreignClaims)이 남는다 — 피로와 복수심이 엇갈려 '두 번째 전쟁'이 나온다
+  //   ③ 핵 억지: 양쪽 다 핵이 있으면 직접 전쟁 확률이 12분의 1로(냉전의 '긴 평화', Gaddis). 핵 보유국의 동맹은 우산 아래(0.4배)
+  //   ④ 동맹 연쇄: 우리가 싸우면 상대의 동맹이 상대 편에, 우리 동맹이 우리 편에 붙는다(1914). 우리 동맹이 공격받으면 참전을 정한다
+  //   ⑤ 이웃끼리 전쟁: 이웃 쌍마다 관계(동맹 블록, 적대 쌍, 체제)를 두고 같은 규칙으로 싸운다. 이긴 쪽이 진 쪽 땅을 가져가고(this.atomOwner),
+  //      다 먹힌 나라는 망명정부로 남는다. 우리 국경이 바뀌면(편입, 할양, 괴뢰국) 이웃을 다시 센다
+  static NUC={USA:1945, RUS:1949, GBR:1952, FRA:1960, CHN:1964, ISR:1967, IND:1974, PAK:1998, PRK:2006};
+  _sysWarEra(){}   // 저장 목록용
+
+  // ── 땅의 주인 ──
+  _baseOfKey(k){ return String(k).replace(/^w2?:/,'').replace(/[_:@].*$/,''); }
+  _ownerOf(k){ const o=this.atomOwner && this.atomOwner[k]; return o!=null? o : this._baseOfKey(k); }
+  // 그 나라가 지금 가진 구역(우리 국토는 뺀다)
+  _atomsOfBase(base, own){
+    const out=[]; own=own||this._ownSet();
+    for(const k in WORLD_ADM){ if(k.replace(/_\d+$/,'')!==base) continue; WORLD_ADM[k].r.forEach((r,i)=>{ const key='w:'+k+'@'+i; if(own.has(key)) return; if(this._ownerOf(key)===base) out.push(key); }); }
+    if(this.atomOwner) for(const key in this.atomOwner){ if(this.atomOwner[key]===base && this._baseOfKey(key)!==base && !own.has(key)) out.push(key); }
+    return out; }
+  _ownSet(){ const NA=this.nationAtoms()||[], own=new Set();
+    for(const a of NA){ own.add(a.key+'@'+a.i); if(String(a.key).startsWith('w2:')){ const T=_cuTable(a.key), q=T && T.par && T.par[a.i]; if(q) own.add('w:'+q[0]+'@'+q[1]); } }
+    for(const f of (this.foreign||[])) if(f.puppet && f.atoms) for(const k of f.atoms) own.add(k);
+    for(const z of (this.milZones||[])) for(const k of z.atoms) own.add(k);
+    return own; }
+  _gdpKeys(keys){ let g=0, p=0; for(const k of keys){ const q=k.lastIndexOf('@'), X=cuGet(k.slice(0,q)), row=X && X.D[+k.slice(q+1)]; if(row){ g+=(row[1]||0)*(row[3]||1); p+=row[1]||0; } } return {g, p}; }
+
+  // 실제 이웃 하나 만들기(10-war.js initRealForeign과 이웃 갱신이 함께 쓴다)
+  _mkForeign(o, home, ourDem, usG){
+    const reg= WORLD_JUNTA.has(o.base)? 'MIL' : WORLD_AUTH.has(o.base)? 'AUTH' : 'DEM';
+    const rel0=worldRel0(home, o.base, ourDem, reg==='DEM');
+    return { name:o.name, regime:reg, real:true, base:o.base, land:!!o.land, relBase:rel0,
+      power: clamp(0.75*Math.pow(o.gdp/Math.max(1e-6,usG),0.4), 0.12, 3.5), gdp0:o.gdp,
+      ideo: this._fG(0,0.3), rel: clamp(rel0+this._fG(0,0.08),-1,1), rel0, rival:worldRival(home,o.base),
+      trade: clamp(0.04+0.25*Math.pow(o.gdp/Math.max(1e-6,usG),0.3)*(o.land?1:0.7), 0.04, 0.4),
+      ally:false, sanction:false, pop:o.pop, front:[...o.front], weary:0 };
+  }
+  // 국경이 바뀌면 이웃을 다시 센다 — 우리 국토 + 괴뢰국 + 군관구가 닿는 나라. 남의 손에 넘어간 구역은 새 주인이 이웃
+  _refreshForeign(){
+    const NA=this.nationAtoms(); if(!NA || !this.foreign || !this.foreign.some(f=>f.real)) return;
+    const sphere=NA.map(a=>({key:a.key, i:a.i}));
+    for(const f of this.foreign) if(f.puppet && f.atoms) for(const k of f.atoms){ const q=k.lastIndexOf('@'); sphere.push({key:k.slice(0,q), i:+k.slice(q+1)}); }
+    for(const z of (this.milZones||[])) for(const k of z.atoms){ const q=k.lastIndexOf('@'); sphere.push({key:k.slice(0,q), i:+k.slice(q+1)}); }
+    const NB=worldNeighbors(sphere, 6, 16), us=this._gdpOf(NA), home=this._homeBase||'', ourDem=!['AUTH','MIL','ONE'].includes(this.regime);
+    const near=new Map();
+    for(const o of NB){ const owners=new Set([...o.front].map(k=>this._ownerOf(k))); if(!owners.size) owners.add(o.base);
+      for(const b of owners){ if(!near.has(b)) near.set(b, {o, land:o.land}); } }
+    const have=new Map(this.foreign.filter(f=>f.real && f.base).map(f=>[f.base,f]));
+    const added=[], dropped=[];
+    for(const [b,x] of near){ if(have.has(b)) { const f=have.get(b); f.land=!!x.land; continue; }
+      const W=Object.keys(WORLD_ADM).find(k=>k.replace(/_\d+$/,'')===b); if(!W) continue;
+      const keys=this._atomsOfBase(b), G=this._gdpKeys(keys); if(!keys.length) continue;
+      const f=this._mkForeign({base:b, name:String(WORLD_ADM[W].n).split(' — ')[0], land:x.land, gdp:G.g, pop:G.p, front:[]}, home, ourDem, us.g);
+      this.foreign.push(f); added.push(f.name); }
+    // 더 닿지 않는 나라 — 실지가 있거나, 싸우는 중이거나, 동맹이면 남긴다
+    this.foreign=this.foreign.filter(f=>{ if(!f.real || f.puppet || near.has(f.base)) return true;
+      const keep=(f.claim||0)>0.02 || f.exiled || (this.war && this.war.base===f.base) || (this.fwars||[]).some(w=>w.a===f.base||w.b===f.base) || f.ally;
+      if(!keep) dropped.push(f.name); return keep; });
+    if(added.length) this.pushNews(2,'norm',`<b>새 이웃</b>. 국경이 바뀌어 이제 ${Sim._josa(added.slice(0,4).join(', ')+(added.length>4? ' 외' : '')+'(과)')} 맞닿는다`);
+    if(dropped.length) this.pushNews(1,'norm',`${dropped.slice(0,3).join(', ')}, 더는 국경을 맞대지 않는다`);
+    this._foreignClaims(false);
+    if(this._nbrC) this._nbrC=null;
+  }
+
+  // ── 이웃끼리 관계 ──
+  _frelKey(a,b){ return a<b? a+'|'+b : b+'|'+a; }
+  _frel(fa, fb){ if(!this.frel) this.frel={}; const ka=fa.base||fa.name, kb=fb.base||fb.name, k=this._frelKey(ka,kb);
+    if(this.frel[k]==null){ const dA=fa.regime==='DEM', dB=fb.regime==='DEM';
+      this.frel[k]= (fa.base && fb.base)? +worldRel0(fa.base, fb.base, dA, dB).toFixed(3) : +clamp(this._fG(0.1,0.35) - ((fa.rival||fb.rival)? 0.25 : 0),-1,1).toFixed(3); }
+    return this.frel[k]; }
+  _frelAdd(fa, fb, d){ const k=this._frelKey(fa.base||fa.name, fb.base||fb.name); this._frel(fa,fb); this.frel[k]=+clamp(this.frel[k]+d,-1,1).toFixed(3); }
+
+  // ── 핵 억지 ──
+  _nukeOfBase(b){ const y=Sim.NUC[b]; if(y==null) return false; const Y=this.calYear? this.calYear() : 2026; return Y>=y; }
+  _ourNuke(){ return this._nukeOfBase(this._homeBase||''); }
+  // f를 상대로 한 개전 확률 배율 — 그쪽이 치는 몫(they)과 우리가 치는 몫(we)을 따로
+  _deter(f){ const us=this._ourNuke(), them=f.base? this._nukeOfBase(f.base) : false;
+    const umbUs= !us && (this.foreign||[]).some(g=>g.ally && g.base && this._nukeOfBase(g.base));
+    const umbThem= !them && f.base && (this.foreign||[]).some(g=>g!==f && g.base && this._nukeOfBase(g.base) && this._frel(f,g)>0.5);
+    if(us && them) return {they:1/12, we:1/12};
+    return { they: us? 0.25 : umbUs? 0.4 : 1, we: them? 0.25 : umbThem? 0.4 : 1 }; }
+
+  // ── 세계 긴장 ──
+  tension(){ const W=this.wten; return clamp(1+((W && W.E)||0), 0.3, 4.5); }
+  // 긴장이 전쟁 확률에 미치는 배율 — 평시 긴장(1.5 안팎)에서는 1, 그 위로는 가파르게(지수 1.8). 
+  // 선형이면 위기의 시대와 평시의 차이가 두 배를 넘지 못해 몰림이 약했다(120년 24회 측정).
+  _tmul(){ return Math.pow(this.tension()/1.5, 1.8); }
+  _excite(x, why){ if(!this.wten) this.wten={E:0, log:[]}; this.wten.E=clamp(this.wten.E+x, -0.6, 6); if(why){ this.wten.log.unshift({t:this.tick, x:+x.toFixed(2), why}); if(this.wten.log.length>30) this.wten.log.pop(); } }
+  stepWarEra(){
+    if(!this.wten) this.wten={E:0, log:[]};
+    const W=this.wten, S=this.S;
+    W.E*=Math.exp(-Math.LN2/48);                                   // 반감기 4년
+    this.weary=(this.weary||0)*Math.exp(-Math.LN2/120);            // 반감기 10년
+    for(const f of (this.foreign||[])) if(f.weary) f.weary*=Math.exp(-Math.LN2/120);
+    if(this.war) W.E+=0.025;                                       // 싸우는 동안 계속
+    for(const w of (this.fwars||[])) W.E+=0.012;
+    if((this.crisisLevel||0)>0.5) W.E+=0.01;   // 대공황 — 경제 위기(평소 대비, 10-radical.js)가 긴장을 키운다
+    if(this.fiscal && (this.fiscal.spendDefense||0)>0.06) W.E+=0.004;     // 군비 경쟁
+    // 국제 위기 — 긴장이 높을수록 잦다(자기 흥분). 바탕 확률은 20년에 한 번 꼴
+    if(this.warOn!==false && this.foreign && this.foreign.length && this._fR() < 0.004*(1+Math.max(0,W.E))){
+      const F=this.foreign.filter(f=>!f.puppet && !f.exiled), a=F.length? this._fP(F) : null;
+      const C=a? F.filter(x=>x!==a && (!a.base || !x.base || this._touch(a.base,x.base) || this._frel(a,x)<-0.3)) : [], b=C.length? this._fP(C) : null;   // 위기는 맞닿았거나 원래 사이가 나쁜 짝에서
+      const why= a&&b? Sim._josa(`${a.name}(과) ${b.name} 사이의 위기`) : '열강의 위기';
+      this._excite(0.3+this._fR()*0.3, why);
+      if(a && b) this._frelAdd(a, b, -0.25);
+      this.pushNews(2,'sev2',`<b>국제 위기</b>. ${why}. 세계 긴장이 높아진다`);
+    }
+    if(this.tick%3===0) this._stepForeignWars();
+  }
+  // 전쟁이 끝난 뒤 — 피로와 긴장
+  _warEnded(f, end, yrs, lostSh, occSh){
+    const cost=clamp(0.25+yrs*0.3+lostSh*2.5+(end==='lose'? 0.6 : 0), 0, 3);
+    this.weary=clamp((this.weary||0)+cost, 0, 4);
+    if(f) f.weary=clamp((f.weary||0)+clamp(0.25+yrs*0.3+(occSh||0)*2.5+(end==='win'? 0.6 : 0),0,3), 0, 4);
+    this._excite(end==='draw'? 0.3 : 0.5, `${f? f.name : ''} 전쟁의 끝`);
+    for(const g of (this.war && this.war.enemies||[])){ const x=this.foreign.find(q=>q.name===g); if(x) x.weary=clamp((x.weary||0)+0.5,0,4); }
+  }
+  // 전쟁을 시작할 마음의 배율 — 긴장 × 피로(우리, 상대 따로)
+  _warMul(f){ const T=this._tmul(), D=this._deter(f), ex=f.exiled? 0 : 1;
+    return { they: T*D.they*Math.exp(-1.2*(f.weary||0))*ex, we: T*D.we*Math.exp(-1.2*(this.weary||0))*ex }; }
+
+  // ── 동맹 연쇄 — 전쟁이 시작될 때 양쪽 동맹이 붙는다 ──
+  _warCoalitions(f){
+    const W=this.war; if(!W) return; const T=this.tension(); W.enemies=[]; W.friends=[];
+    for(const g of (this.foreign||[])){ if(g===f || g.puppet || g.exiled) continue;
+      const rf=this._frel(f,g);
+      if(rf>0.45 && !g.ally && g.rel<0.3 && this._fR()<clamp(0.25*T,0,0.8)*Math.exp(-(g.weary||0))){ W.enemies.push(g.name); g.rel=clamp(g.rel-0.4,-1,1); }
+      else if(g.ally && rf<0.2 && this._fR()<clamp(0.3*T,0,0.8)*Math.exp(-(g.weary||0))){ W.friends.push(g.name); g.rel=clamp(g.rel+0.1,-1,1); } }
+    for(const p of (this.foreign||[]).filter(x=>x.puppet)) W.friends.push(p.name);   // 괴뢰국은 따라 나온다
+    if(W.enemies.length) this.pushNews(3,'sev2',`<b>참전</b>. ${W.enemies.join(', ')}, ${f.name} 편에 섰다`);
+    if(W.friends.filter(n=>!/괴뢰국$/.test(n)).length) this.pushNews(3,'pos',`<b>동맹 참전</b>. ${W.friends.filter(n=>!/괴뢰국$/.test(n)).join(', ')}, 우리 편에 섰다`);
+  }
+  _coalPower(names){ let p=0; for(const n of (names||[])){ const g=(this.foreign||[]).find(x=>x.name===n); if(g) p+=0.5*(g.power||0.3); } return p; }
+
+  // ── 이웃끼리 전쟁 ──
+  _stepForeignWars(){
+    if(this.warOn===false) return;
+    if(!this.fwars) this.fwars=[];
+    const F=(this.foreign||[]).filter(f=>!f.puppet && !f.exiled), T=this._tmul();
+    // 진행 중인 전쟁
+    for(let k=this.fwars.length-1;k>=0;k--){ const w=this.fwars[k], A=F.find(f=>(f.base||f.name)===w.a), B=F.find(f=>(f.base||f.name)===w.b);
+      if(!A || !B){ this.fwars.splice(k,1); continue; }
+      const yrs=(this.tick-w.start)/12, q=(A.power||0.3)/Math.max(0.05,B.power||0.3)*Math.exp(this._fG(0,0.3));
+      // 땅 — 실제 이웃이면 맞닿은 구역부터
+      if(A.base && B.base){ const n=this._fR()<0.5? 1 : 0;
+        if(n){ const win= q>1? A : B, los= win===A? B : A, got=this._fwarTake(win, los, 1); if(got.length){ (w.moves||(w.moves=[])).push({t:this.tick, by:win.base, k:got}); } } }
+      if(yrs>=0.5 && this._fR() < 0.12+0.05*yrs){
+        const sh=w.moves? w.moves.reduce((s,m)=>s+(m.by===w.a? m.k.length : -m.k.length),0) : 0;
+        const end= sh>0? 'a' : sh<0? 'b' : (q>1.3? 'a' : q<0.77? 'b' : 'draw');
+        const wn= end==='a'? A : end==='b'? B : null, ls= wn? (wn===A? B : A) : null;
+        A.weary=clamp((A.weary||0)+0.3+yrs*0.3,0,4); B.weary=clamp((B.weary||0)+0.3+yrs*0.3,0,4);
+        if(wn){ ls.power=Math.max(0.1, ls.power*0.85); }
+        // 진 쪽 땅이 다 넘어갔으면 망명정부
+        if(ls && ls.base && !this._atomsOfBase(ls.base).length){ ls.exiled=true; this.pushNews(3,'sev2',`<b>${ls.name} 망명정부</b>. 나라 땅이 모두 ${wn.name}에 넘어갔다`); }
+        this._frelAdd(A,B, wn? -0.2 : 0.15);
+        this.pushNews(3, 'norm', wn? Sim._josa(`<b>${wn.name}, ${ls.name}(과)의 전쟁에서 이겼다</b>${w.moves && w.moves.length? `. 국경이 바뀌었다` : ''}`) : Sim._josa(`<b>${A.name}(과) ${B.name} 휴전</b>`));
+        this.chron(wn? `이웃 전쟁: ${wn.name} 승리(대 ${ls.name})` : Sim._josa(`이웃 전쟁 휴전: ${A.name}(과) ${B.name}`));
+        this._excite(0.3, Sim._josa(`${A.name}(과) ${B.name} 전쟁의 끝`));
+        this.fwars.splice(k,1);
+        if(w.moves && w.moves.length){ this._nbrC=null; this._refreshForeign && this._refreshForeign(); }
+      }
+    }
+    // 새 전쟁 — 우리와 같은 규칙(적대도 × 국력 × 긴장 × 핵 × 피로 × 민주평화)
+    for(let x=0;x<F.length;x++) for(let y=x+1;y<F.length;y++){ const A=F[x], B=F[y];
+      if(this.fwars.some(w=>[w.a,w.b].includes(A.base||A.name) || [w.a,w.b].includes(B.base||B.name))) continue;   // 한 나라 한 전쟁
+      if(A.base && B.base && !this._touch(A.base,B.base)) continue;                    // 실제 이웃은 땅을 맞댄 짝만
+      const r=this._frel(A,B); if(r>=-0.45) continue;
+      const H=clamp((-r-0.45)/0.55,0,1), nA=A.base&&this._nukeOfBase(A.base), nB=B.base&&this._nukeOfBase(B.base);
+      const det= nA&&nB? 1/12 : (nA||nB)? 0.3 : 1, peace=(A.regime==='DEM'&&B.regime==='DEM')? 0.15 : 1;
+      const p=0.005*H*T*det*peace*Math.exp(-1.2*((A.weary||0)+(B.weary||0))/2)*(Math.max(A.power,B.power)/Math.max(0.1,Math.min(A.power,B.power)))**0.3;
+      if(this._fR()<p){ const att= A.power>=B.power? A : B, def= att===A? B : A;
+        this.fwars.push({a:att.base||att.name, b:def.base||def.name, an:att.name, bn:def.name, start:this.tick, moves:[]});
+        this._excite(0.6, `${att.name}의 ${def.name} 침공`);
+        this.pushNews(4,'sev2',`<b>${att.name}, ${def.name} 침공</b>. 이웃끼리 전쟁이 터졌다. 세계 긴장이 치솟는다`);
+        this.chron(`이웃 전쟁: ${att.name}의 ${def.name} 침공`);
+        // 우리 동맹이 공격받았다 — 참전을 정한다
+        if(def.ally && !this.war && !att.puppet){ const L=this.leadParty, hawk=L? clamp(0.5+0.5*(L.cent[3]||0)-0.3*(L.cent[0]||0),0,1) : 0.5;
+          if(this._fR() < clamp(0.25+0.4*hawk, 0, 0.85)*Math.exp(-1.2*(this.weary||0))){
+            this.pushNews(4,'sev3',Sim._josa(`<b>동맹 조약 발동</b>. 동맹 ${def.name}(을) 지키려 ${att.name}에 선전포고했다`));
+            const i=this.foreign.indexOf(att); att.rel=clamp(att.rel-0.5,-1,1); this._startWar(att, true); if(this.war){ this.war.friends=(this.war.friends||[]).concat([def.name]); }
+            this.fwars=this.fwars.filter(w=>!(w.a===(att.base||att.name)&&w.b===(def.base||def.name)));   // 우리 전쟁으로 넘어간다
+          } else this.pushNews(3,'sev2',Sim._josa(`동맹 ${def.name}(이) 공격받았지만 정부는 참전하지 않기로 했다`)); }
+        return; }   // 한 분기에 한 건
+    }
+  }
+  // 두 나라 땅이 맞닿았나(0.1° 격자) — 처음 한 번 재고 기억한다(땅이 바뀌면 다시)
+  _touch(a, b){ if(!this._touchC) Object.defineProperty(this,'_touchC',{value:new Map(), writable:true, configurable:true, enumerable:false});
+    const key=this._frelKey(a,b)+'#'+Object.keys(this.atomOwner||{}).length; if(this._touchC.has(key)) return this._touchC.get(key);
+    const own=this._ownSet(), cells=new Set(); for(const k of this._atomsOfBase(a, own)){ const q=k.lastIndexOf('@'); for(const g of atomLL(k.slice(0,q), +k.slice(q+1))) _wDens(g,0.1,(x,y)=>cells.add(Math.floor(x/0.1)+','+Math.floor(y/0.1))); }
+    let t=false; for(const k of this._atomsOfBase(b, own)){ if(t) break; const q=k.lastIndexOf('@'); for(const g of atomLL(k.slice(0,q), +k.slice(q+1))){ _wDens(g,0.1,(x,y)=>{ if(t) return; const cx=Math.floor(x/0.1), cy=Math.floor(y/0.1); for(let dx=-1;dx<=1 && !t;dx++) for(let dy=-1;dy<=1;dy++) if(cells.has((cx+dx)+','+(cy+dy))){ t=true; break; } }); if(t) break; } }
+    this._touchC.set(key,t); return t; }
+  // 이긴 쪽이 진 쪽의 맞닿은 구역 n곳을 가져간다
+  _fwarTake(win, los, n){
+    const own=this._ownSet(), got=[];
+    for(let k=0;k<n;k++){ const cells=new Set(); for(const key of this._atomsOfBase(win.base, own)){ const q=key.lastIndexOf('@'); for(const g of atomLL(key.slice(0,q), +key.slice(q+1))) _wDens(g,0.1,(x,y)=>cells.add(Math.floor(x/0.1)+','+Math.floor(y/0.1))); }
+      const L=this._atomsOfBase(los.base, own), F=[];
+      for(const key of L){ const q=key.lastIndexOf('@'); let t=false; for(const g of atomLL(key.slice(0,q), +key.slice(q+1))){ _wDens(g,0.1,(x,y)=>{ if(t) return; const cx=Math.floor(x/0.1), cy=Math.floor(y/0.1); for(let dx=-1;dx<=1 && !t;dx++) for(let dy=-1;dy<=1;dy++) if(cells.has((cx+dx)+','+(cy+dy))){ t=true; break; } }); if(t) break; } if(t) F.push(key); }
+      if(!F.length || L.length<=1 && this._fR()<0.7) break;   // 마지막 한 곳은 쉽게 넘어가지 않는다
+      const key=F[(this._fR()*F.length)|0]; if(!this.atomOwner) this.atomOwner={}; this.atomOwner[key]=win.base; got.push(key); }
+    if(got.length){ for(const f of [win, los]){ const g=this._gdpKeys(this._atomsOfBase(f.base)).g;   // 국력은 가진 땅의 경제 규모를 따른다
+        if(f._g0==null){ f._g0=f.gdp0||g+0; f._p0=f.power; } if(f._g0>0) f.power=clamp(f._p0*Math.pow(Math.max(1e-6,g)/f._g0,0.4), 0.05, 4); }
+      if(this._nbrC) this._nbrC=null; }
+    return got; }
+
+  warEraStatus(){ const T=this.tension(); return { T, level: T<0.8? '낮음' : T<1.4? '보통' : T<2.2? '높음' : '매우 높음', weary:this.weary||0, nuke:this._ourNuke(),
+    fwars:(this.fwars||[]).map(w=>({an:w.an, bn:w.bn, yrs:(this.tick-w.start)/12, moved:(w.moves||[]).reduce((s,m)=>s+m.k.length,0)})), log:((this.wten&&this.wten.log)||[]).slice(0,4) }; }
   // ════════ 법안 단위 반응성 — 길렌스(2012) 방식(33차) ════════
   // 길렌스는 정책 변화 제안 1,779건마다 소득 계층별 찬성 비율을 구하고, 그 제안이 실제로 채택됐는지를 겹쳐 봤다.
   // 해마다 정책 위치를 재는 policyResponsiveness(정책 4축)와 달리 여기선 의회에 오른 법안 하나하나가 표본이다.
@@ -19915,7 +20508,7 @@ class Sim {
       .replace(/\{V\}/g,()=>{ const ws=['미래','전진','연대','도약','희망']; return ws[(R.rnd()*ws.length)|0]; })
       .replace(/\{FA\}/g,M[0]||'').replace(/\{FB\}/g,M[1]||'')
       .replace(/\{SA\}/g,ST(M[0])||'').replace(/\{SB\}/g,ST(M[1])||'')
-      .replace(/\{S\}/g,ST(o.parent)||'').replace(/\{L\}/g,o.leader||''));
+      .replace(/\{S\}/g,ST(o.parent)||'').replace(/\{L\}/g,o.leader||'')).replace(/([가-힣]{2,3})\1/g,'$1');   // 38차: '{SA}통합당'에 어간 '미래통합'이 들어가 '미래통합통합당'이 되던 겹말
     let pool = o.origin==='merge'? B.merge : o.origin==='split'? (R.rnd()<0.5? B.split : B[arche]) : B[arche];
     // 재료가 없는 틀은 뺀다 — 구성 정당 둘, 어간을 뽑을 수 있는 원래 당, 주도자 이름
     const okS=x=>!!Sim._nameStem(x);
@@ -21425,6 +22018,9 @@ class Sim {
   // 사민당이 녹색·좌파당을 먼저 담고 나서 아무도 더 못 들어와 소수 정부로 끝나는 식이었다(독일 46%가 소수 정부).
   // 이제 블록 조합(최대 5개)을 모두 따져, 모든 정당 쌍이 함께할 수 있고 과반을 넘는 조합 가운데 이념 폭이 가장 좁은 것을 고른다
   // (같으면 블록이 적고 남는 의석이 적은 쪽). 과반 조합이 없을 때만 함께할 수 있는 조합 가운데 의석이 가장 많은 소수 정부로 간다.
+  // 두 당 대표가 예전 경선 맞수면 한 줄(38차) — 탈당해 딴 당을 세운 패자가 몇 년 뒤 협상 테이블에서 승자를 다시 만난다
+  _rivNote(pa, pb){ const a=pa&&pa.leader&&pa.leader.name, b=pb&&pb.leader&&pb.leader.name; const r=this.rivalryOf? this.rivalryOf(a,b) : null;
+    return r? `${r.y}년 ${r.party} 경선 맞수(${r.a} 승, ${r.margin}%p 차)` : null; }
   _formCoalition(fb, blocs, maj){
     const lim=this._coalLim(), lead=fb.lead, R=this.rs('coal');
     const far=(a,b)=>this.partyDist(a.cent,b)*(this.cordonAllyBonus? this.cordonAllyBonus(a,b) : 1);
@@ -21444,7 +22040,18 @@ class Sim {
       for(let k=start;k<n;k++) if(ch.every(c=>ok[c][k])) rec(k+1, [...ch,k], seats+cand[k].seats);
     };
     rec(0, [], fb.seats);
-    return [fb, ...(best||minor).map(k=>cand[k])];
+    const out=[fb, ...(best||minor).map(k=>cand[k])];
+    // 38차: 조각 협상 기록 — 누가 구성권을 받아 누구와 손잡았고, 누가 왜 빠졌나(개표 다음 장면)
+    if(this._fLog && this._fLog.length<6){ const T=Math.max(1,this.totalSeats||blocs.reduce((a,b)=>a+b.seats,0)), inC=new Set(out);
+      const why=b=>{ if(!b.members.every(m=>!this.canCoalesce || this.canCoalesce(lead.id,m.id))) return '함께할 수 없는 사이(방역선이나 오랜 갈등)';
+        if(!pairOK(fb.members,b.members)){ let d=0; for(const a of fb.members) for(const m of b.members) d=Math.max(d,far(a,m)); return `노선이 너무 멀다(거리 ${d.toFixed(1)})`; }
+        const k=cand.indexOf(b); if(k>=0 && (best||minor).some(c=>!ok[c][k])) return '이미 손잡은 당과 맞지 않는다';
+        return best? '과반에 필요 없었다' : '합쳐도 과반이 안 됐다'; };
+      const seatsC=out.reduce((a,b)=>a+b.seats,0);
+      this._fLog.push({fb:fb.name, lead:lead.name, leadId:lead.id, fbSeats:fb.seats, ok:seatsC>maj, seats:seatsC, short:Math.max(0,Math.floor(maj)+1-seatsC),
+        with:out.slice(1).map(b=>({name:b.name, seats:b.seats, riv:this._rivNote(lead, b.lead)})),
+        out:blocs.filter(b=>b!==fb && !inC.has(b) && b.seats>=0.03*T).slice(0,4).map(b=>({name:b.name, seats:b.seats, why:why(b), riv:this._rivNote(lead, b.lead)}))}); }
+    return out;
   }
 
   // 구성권 순환 — 1위 블록이 과반 연정을 못 꾸리면 2·3위 블록에 넘어간다(현실 내각제의 조각 위임).
@@ -21936,16 +22543,27 @@ class Sim {
     }
     const XTN=this._xenoOn && this._xenoOn();
     const CQ=this._campPrep? this._campPrep() : null;   // 선거 운동 결과 — 설득(옮겨 찍기)·동원(투표율)
+    const RK=this._riftMap? this._riftMap() : null;   // 38차: 경선 뒤 진 쪽의 선택(승복, 지역만, 탈당)이 본선 동원에 남는다
+    const TX=this._turnoutCtx? this._turnoutCtx() : null;   // 38차: 투표율의 제도 요인과 중간선거(10-midterm.js)
+    if(TX && TX.mid) this._lastMidterm=this.tick;
     for(let i=0;i<N;i++){
       if(this.age[i]<C.voteAge) continue;
       if((this.estateOn||this._rvOn()) && !this.canVote(i)) continue;     // 신분제: 참정권 제한
       let pid=this.party[i];
       if(CQ && pid>=0){ const ls=CQ.loss.get(pid); if(ls && rnd()<ls*(1-0.5*(this.partyID[i]||0))){ const to=this._campPick(CQ); if(to!=null) pid=to; } }
+      let ndK=1;
       if(pid<0){
-        if(!this.independents || this.polInterest[i]<0.42 || rnd()>0.55) continue;
-        pid=-2;  // 무소속
+        if(this.independents && this.polInterest[i]>=0.42 && rnd()<=0.55) pid=-2;  // 무소속
+        else {
+          // 38차: 무당층도 투표한다. 예전엔 지지 정당이 없는 시민은 아예 투표하지 않아, 무당층이 20%를 넘으면
+          // 투표율이 50%대에 묶였다(스웨덴 56%, 실제 84%). 무당층은 덜 투표하고(0.72배) 기우는 쪽을 찍는다 — 선거의 스윙 보터다
+          const ln=this._lean? this._lean[i] : -1;
+          if(ln==null || ln<0 || !this.parties.some(q=>q.id===ln)) continue;
+          pid=ln; ndK=0.72;
+        }
       }
       if(!elig.has(pid)){ const alt=redirect.get(pid); if(alt==null || rnd()>0.65) continue; pid=alt; }
+      if(TX && TX.mid){ const mv=this._midtermVoter(i, pid, TX); if(mv.pid!==pid && elig.has(mv.pid)) pid=mv.pid; ndK*=mv.k; }
       // 정치관심 포화를 고친 뒤 관심 평균이 0.47로 내려갔으므로 기본 참여를 올린다
       // 하한을 둔다. 실측에서 최저 13%가 나왔는데 현실에는 그런 총선이 없다
       // (최저가 스위스 45% 수준). 무관심층이 많아도 기본 참여는 존재한다.
@@ -21953,7 +22571,7 @@ class Sim {
       // 격차 축소가 핵심이므로 관심·학력 항의 가중을 함께 낮춘다.
       const cb=this.compulsoryBoost||1, ex=clamp((cb-1)/0.75,0,1);
       const turnout = clamp((0.42 + this.polInterest[i]*0.42*(1-ex*0.75) + this.education[i]*0.15*(1-ex*0.85)
-        + (this.age[i]>40?0.10:0)) * cb * (CQ? (CQ.mob.get(pid)??1) : 1), 0.30, 1) * (XTN? this._xenoTurn(i) : 1);   // 투표 억압(10-xeno.js)은 하한 밑으로도
+        + (this.age[i]>40?0.10:0)) * cb * (CQ? (CQ.mob.get(pid)??1) : 1) * (RK && RK.has(pid)? RK.get(pid) : 1), 0.30, 1) * ndK * (TX? TX.k : 1) * (XTN? this._xenoTurn(i) : 1);   // 투표 억압(10-xeno.js)은 하한 밑으로도
       if(rnd()>=turnout) continue;
       const wv = (this.estateOn||this._rvOn())? this.voteWeight(i) : 1;   // 차등 선거 가중치
       // 위성정당 — 모정당 지지자의 비례 표는 위성 명부로(지역구 표는 모정당 그대로)
@@ -23053,7 +23671,8 @@ class Sim {
       if(this.presLog.length>40) this.presLog.pop();
     }
     const again = P0 && P0.pid===win.id && P0.lid!=null && win.leader && win.leader.lid===P0.lid;
-    this.president={pid:win.id, since:this.year(), terms: sameParty? ((this.president&&this.president.terms||1)+1) : 1,
+    // 38차: 재선된 같은 사람은 취임 연도를 그대로 둔다 — 예전엔 4년마다 since가 새로 찍혀 재선 대통령에게도 허니문이 다시 오고 집권 피로가 쌓이지 않았다
+    this.president={pid:win.id, since: (again && P0.since!=null)? P0.since : this.year(), terms: sameParty? ((this.president&&this.president.terms||1)+1) : 1,
       lid: win.leader? win.leader.lid : null, personTerms: again? (P0.personTerms||1)+1 : 1,
       indep: !!(again && P0.indep)};   // 무소속 대통령이 재선되면 무소속 그대로(지지 정당이 후보를 내준 것)
     this.lastPresElection=this.tick;
@@ -23222,14 +23841,19 @@ class Sim {
       this.pushNews(1,'norm',`상원 동시 개선 — ${SENNAME[C.senate]}`); }
     if(this.electionFair<1) this.pushNews(3,'sev3','국제 감시단 "선거 공정성에 중대한 결함" 보고');
     // 통계
+    // 38차: 위성정당은 모정당과 한 몸으로 잰다 — 비례 표가 위성으로 가 모정당 득표가 0%로 찍히면
+    // 지역구 150석 정당이 '0% 득표에 150석'이 되어 갤러거 지수가 34~56까지 튀었다(한국 2020 분석도 둘을 합쳐 잰다)
+    const fam=new Map(); for(const p of this.parties){ const k=p.satelliteOf!=null? p.satelliteOf : p.id, o=fam.get(k)||{v:0,s:0};
+      o.v+=(votes.get(p.id)||0)/Math.max(cast,1); o.s+=(p.seats||0)/T; fam.set(k,o); }
     let g2=0, hS=0;
-    for(const p of this.parties){ const v=(votes.get(p.id)||0)/Math.max(cast,1), s=p.seats/T; g2+=(v*100-s*100)**2; hS+=s*s; }
-    const gallagher=Math.sqrt(g2/2), enpS=enpOf(this.parties.map(p=>p.seats||0));
+    for(const o of fam.values()){ g2+=(o.v*100-o.s*100)**2; hS+=o.s*o.s; }
+    const gallagher=Math.sqrt(g2/2), enpS=enpOf([...fam.values()].map(o=>o.s)), enpV=enpOf([...fam.values()].map(o=>o.v));
     if(gallagher>14) this.pushNews(2,'sev2','득표한 만큼 의석을 얻지 못했다 — 사표 논란, <b>선거제 개혁</b> 요구 확산');
     this.detectMilestones(votes, cast);
     this._applyDuverger(votes, cast, T, gallagher);
     // 무소속(−2)은 정당이 아니라 연정에 들어갈 수 없다 — 예전엔 영입 후보에 섞여 '르네상스+무소속+녹색당' 같은 내각이 생겼다
     const ranked=[...this.parties].filter(p=>p.id>=0 && p.seats>0).sort((a,b)=>b.seats-a.seats);
+    this.formation=null; this._fLog=[];   // 38차: 앞선 조각 협상은 이 선거로 끝난다. 이번 협상 기록을 모은다
     const oldGov=this.govCoalition.slice();
     this.govCoalition=[];
     const maj=T*clamp(C.majority,0.3,0.7);
@@ -23363,8 +23987,17 @@ class Sim {
           scandal:recentScandal, seatSwing: lead.seats-(oldP?oldP.seats:0) });
         if(this.turnovers.length>40) this.turnovers.pop();
       }
-      this.chron(`총선(${METHODNAME[C.method]}): ${lead.name} 제1당 (${lead.seats}석)${changed?' — 정권 교체':''}`);
-      if(changed && oldGov.length)this.pushNews(3,'sev2',`<b>정권 교체</b> — ${lead.name} 주도 정부 출범`);
+      // 38차: 제1당과 정부를 이끄는 당을 따로 적는다 — 예전엔 정부를 세운 당을 '제1당'으로 적어,
+      // 세 번 연속 1등을 하고도 정권을 잃은 선거가 '자유당 제1당 (111석) — 정권 교체'로 남았다
+      const fLog=this._fLog||[]; this._fLog=null;
+      const first=ranked[0];
+      let streak=1; for(let k=this.elections.length-1;k>=0;k--){ const t=[...this.elections[k].results].sort((a,b)=>b.seats-a.seats)[0]; if(t && t.id===first.id) streak++; else break; }
+      const FP=this._formationPlan? this._formationPlan({oldGov, lead, seats, maj, T, fLog, first, streak, F:this.govForm}) : null;
+      const fTxt=`${first.name} 제1당 (${first.seats}석${streak>=2? `, ${streak}연속` : ''}${first.seats>maj? '' : `, 과반까지 ${Math.floor(maj)+1-first.seats}석 부족`})`;
+      const gTxt= lead.id===first.id? (this.govCoalition.length>1? `${lead.name} 주도 연정` : '') : Sim._josa(`${lead.name} 주도 정부, 제1당 ${first.name}(은) 야당`);
+      if(FP && FP.months>0) this.chron(`총선(${METHODNAME[C.method]}): ${fTxt}, 조각 협상 시작`);
+      else this.chron(`총선(${METHODNAME[C.method]}): ${fTxt}${gTxt? ', '+gTxt : ''}${changed?' — 정권 교체':''}`);
+      if(changed && oldGov.length && !(FP && FP.months>0))this.pushNews(3,'sev2',`<b>정권 교체</b> — ${lead.name} 주도 정부 출범${lead.id!==first.id? Sim._josa(`. 제1당 ${first.name}(은) 야당`) : ''}`);
       if(changed && oldGov.length && this._alternationDemocratize) this._alternationDemocratize(lead);
       if(seats<=maj){ this.pushNews(2,'sev2','과반 연정 구성 실패 — 소수 정부 출범, 정국 불안'); S.stability=clamp(S.stability-6,0,100); }
       const senTotal=this.senate.reduce((a,s)=>a+s.seats,0);
@@ -23381,7 +24014,7 @@ class Sim {
             else for(const a of (x.all||[])) if(a.won) m[a.id]=(m[a.id]||0)+(a.seats||1); }
           return [x.d, m]; }),
         dShare:(this.districtResults||[]).map(x=>[x.d, (x.all||[]).slice(0,4).map(a=>[a.id, Math.round(a.pct*10)/10])]),
-        y:this.year(), sys:C.method, method:C.method, turnout:turnoutPct, gallagher, enpS, enpV:enpS,
+        y:this.year(), sys:C.method, method:C.method, turnout:turnoutPct, gallagher, enpS, enpV,
         pollRun:(this._pollRun||[]).slice(),
         cfNoSat:(this._sysLastRun && this._sysLastRun.cfNoSat) || null,   // 위성정당이 없었다면(의석 반사실)
         // 제도 요약 + 의석 경로 — 어떤 경로로 의석을 얻었는가
@@ -23504,6 +24137,7 @@ class Sim {
       if(this._gcOn && this._gcOn()){ const G=this._gcElect(); if(G) rec.groupCh=G; }   // 집단별 원(10-groupch.js) — 하원과 같은 날
       if(this._rigRec){ rec._rig=this._rigRec; this._rigRec=null; (this._rigHist||(this._rigHist=[])).push({y:this.year(), pid:rec._rig.pid, real:rec._rig.real, boost:rec._rig.boost}); }
       this.elections.push(rec);
+      if(FP && this._formationStart) this._formationStart(FP, rec);   // 38차: 협상이 길면 과도 정부로
       if(this._tlRecord) this._tlRecord(rec);   // 타임랩스 기록(10-timelapse.js)
       if(this._detectRealign) this._detectRealign(rec);   // 출구조사 교차표 · 결정적 선거 판정 if(this.elections.length>60)this.elections.shift();
       // 저장 크기 관리 — 지역구 승자 목록은 최근 12회분만 남긴다
@@ -23583,6 +24217,8 @@ class Sim {
   // 지지 계산 — step()과 화면 루프의 시간 쪼개기(stepSlice)가 같은 코드를 쓴다. chunk>0이면 시민 chunk명마다 잠깐 멈춘다(결과는 같다)
   stepSupport(){ this._stepSupportG(0).next(); }
   *_stepSupportG(chunk){
+    if(!this._lean || this._lean.length!==N) this._lean=new Int32Array(N).fill(-1);
+    const LEAN=this._lean;
     this._dpC=new Map();   // 뒤베르제 압박 캐시 — 이번 지지 계산 동안만
     this._dpS=this.readSystem? this.readSystem() : null;
     // 지역별 지지율 — 뒤베르제 압박을 유권자 지역에서 계산하려고(지지 계산 동안만)
@@ -23724,6 +24360,7 @@ class Sim {
         // 시작 보정 호감은 '처음 모습을 지키는 힘'이지 성장 동력이 아니다 — 시작 몫의 1.5배를 넘게 커지면 그만큼 빠진다(작은 당 폭주 방지)
         if(p.valence){ let vv=p.valence; if(vv>0 && p._seedShare!=null){ const over=(p.support||0)-(p._seedShare*1.5+0.02); if(over>0) vv*=clamp(1-over/(p._seedShare+0.05),0,1); } u += vv; }
         if(p.anti) u -= p.anti*(0.4+0.6*this.openness[i])*(this.pidParty && this.pidParty[i]===p.id? 0.2 : 1);
+        if(p._blame) u -= p._blame*(0.5+0.5*this.polInterest[i])*(this.pidParty && this.pidParty[i]===p.id? 0.3 : 1);   // 셧다운 책임(38차, 10-budget.js)
         // 인지도 — 돈을 쓴 만큼 알려진다. 정치 관심이 낮을수록 크게 작용한다.
         if(this.moneyOn && p.reach!=null)
           u += (p.reach-0.35)*0.30*(1.2-this.polInterest[i]);
@@ -23780,6 +24417,7 @@ class Sim {
       // 1·2위 효용 격차가 작으면 굳이 한쪽을 고를 이유가 없다.
       const gap = (bu2>-1e8)? (bu-bu2) : 1;
       const need = (0.06 + (1-this.polInterest[i])*0.20) * (1-(1-settled)*0.8) * (this.ideoWeight/0.6);
+      if(LEAN) LEAN[i]= this.polInterest[i]<0.12? -1 : best;   // 38차: 무당층도 기우는 쪽은 있다 — 투표장에선 그쪽을 찍는다
       if(gap < need || this.polInterest[i]<0.12) best=-1;
       if(best!==this.party[i]){
         // 조직이 강한 정당은 지지자를 붙잡는다. 조직력을 소멸 판정에만 쓰면
@@ -23851,6 +24489,9 @@ class Sim {
         : (this.govSince||0);
       const yrsIn = Math.max(0,(this.tick-since)/12);
       perf -= clamp(yrsIn*0.016, 0, 0.35);
+      // 38차: '바꿀 때가 됐다'(Abramowitz) — 대통령제에서 같은 당이 8년을 넘게 집권하면 사람이 바뀌어도 당에 피로가 쌓인다.
+      // 예전엔 대통령이 바뀔 때마다 피로가 0이 되어, 미국 프리셋에서 한 당이 30년 동안 백악관을 지켰다(1952년 이후 최장 12년)
+      if(since!==(this.govSince||0)){ const pyr=Math.max(0,(this.tick-(this.govSince||0))/12); perf -= clamp((pyr-8)*0.02, 0, 0.14); }
       // 취임 초 2년은 평가가 후하다 (허니문)
       if(yrsIn<2) perf += (2-yrsIn)*0.06;
       perf += (this._rally||0)*0.6;                 // 결집 효과 — 국기 아래로
@@ -24017,6 +24658,7 @@ class Sim {
   }
   // 집권 세력의 이념이 재정 노선을 결정한다
   stepNoConfidence(){
+    if(this.formation) return;   // 38차: 조각 협상 중 — 과도 정부는 큰 법안을 내지 않고, 불신임과 해산도 없다
     const f=this.govForm;
     if(f!=='PARL' && f!=='SEMI' && f!=='CONSTMON') return;
     if(!this.govCoalition.length) return;
@@ -24145,6 +24787,7 @@ class Sim {
   }
   // ════════ 법안 표결: 쟁점이 의회에서 실제로 처리된다 ════════
   stepLegislation(){
+    if(this.formation) return;   // 38차: 조각 협상 중 — 과도 정부는 큰 법안을 내지 않고, 불신임과 해산도 없다
     if(!this.issuesOn || !this.issues.length) return;
     if(!this.parties.some(p=>p.seats>0)) return;
     // 현저성 높은 쟁점이 법안으로 상정
@@ -24271,6 +24914,21 @@ class Sim {
     // 결과 반영
     const S=this.S;
     if(passed){
+      this._issueEffect(it, dir);
+      this.pushNews(3,'pos',`<b>${billName} 가결</b> — 찬성 ${yes} · 반대 ${no} · 기권 ${abst}`);
+      this.chron(`${billName} 가결 (찬 ${yes}/반 ${no})`);
+      it.sal=clamp(it.sal-0.25,0,1);   // 처리되면 현저성 감소
+    } else {
+      this.pushNews(3,'sev2',`<b>${billName} 부결</b> — 찬성 ${yes} · 반대 ${no} · 기권 ${abst}`);
+      this.chron(`${billName} 부결`);
+      S.stability=clamp(S.stability-1.5,0,100);   // 국정 동력 상실
+      it.sal=clamp(it.sal+0.10,0,1);              // 미해결로 쟁점 격화
+    }
+  }
+  // 쟁점이 법으로 정해졌을 때 나라에 생기는 일 — 의회 법안과 국민발안(38차, 10-budget.js)이 함께 쓴다
+  _issueEffect(it, dir){
+    const S=this.S;
+    {
       const mag=0.55;
       if(it.key==='welfare'){ S.inequality=clamp(S.inequality-0.012*dir,0.15,0.7); S.economy*=(1-0.004*dir); }
       else if(it.key==='pension'){ S.stability=clamp(S.stability-2*dir,0,100); }
@@ -24283,14 +24941,6 @@ class Sim {
       else if(it.key==='housing'){ S.housingCost=clamp(S.housingCost-3*dir,10,95); }
       else if(it.key==='edu'){ S.technologyGrowth=clamp(S.technologyGrowth+0.03*dir,0.3,2); }
       if(this._intdomPass) this._intdomPass(it, dir);   // 국제정치의 국내화(33차)
-      this.pushNews(3,'pos',`<b>${billName} 가결</b> — 찬성 ${yes} · 반대 ${no} · 기권 ${abst}`);
-      this.chron(`${billName} 가결 (찬 ${yes}/반 ${no})`);
-      it.sal=clamp(it.sal-0.25,0,1);   // 처리되면 현저성 감소
-    } else {
-      this.pushNews(3,'sev2',`<b>${billName} 부결</b> — 찬성 ${yes} · 반대 ${no} · 기권 ${abst}`);
-      this.chron(`${billName} 부결`);
-      S.stability=clamp(S.stability-1.5,0,100);   // 국정 동력 상실
-      it.sal=clamp(it.sal+0.10,0,1);              // 미해결로 쟁점 격화
     }
   }
   get _issueBank(){
@@ -24439,6 +25089,7 @@ class Sim {
   }
   // AI의 전략적 해산: 유리할 때 던지는 승부수
   stepStrategicDissolve(){
+    if(this.formation) return;   // 38차: 조각 협상 중 — 과도 정부는 큰 법안을 내지 않고, 불신임과 해산도 없다
     if(!this.canAIDissolve()) return;
     if(this.tick - (this.lastElection||0) < 24) return;      // 임기 초반엔 명분 없음
     const T=this.totalSeats;
@@ -25066,6 +25717,9 @@ class Sim {
     this._regVoteT={ el:RV.el||'', ids:made.map(p=>p.id), t:TR.map(r=>Array.from(r,x=>+x.toFixed(4))) };
     return TR;
   }
+  static INITIATIVE_CC={CH:'swiss', IT:'abrog'};
+  static BUDGET_REV_CC={US:'shutdown', CL:'exec'};
+  static COMPULSORY_CC={AU:'strict', BE:'strict', UY:'strict', PE:'strict', BO:'strict', BR:'fine', AR:'fine', EC:'fine', LU:'fine', SG:'strict'};
   applyPresetNation(key, seedParties){
     if(seedParties==='parties') return this.applyPresetParties(key);
     this._presetMode= seedParties===true? 'all' : seedParties==='world'? 'world' : 'inst';   // 공유 주소로 같은 적용 범위를 되밟으려고
@@ -25088,6 +25742,13 @@ class Sim {
     Object.assign(this.con, {method:'PR',lowerSeats:300,districtRatio:0.67,threshold:5,sntvMag:4,term:4,voteAge:18,majority:0.5,nomination:'top',prMethod:'hare',renewHalf:false,senate:'NONE',senSeats:100,senTerm:6,senRenew:false,senPower:0.5,presTerm:0,presLimit:0,presOffset:0}, P.con);
     // 선거인단은 Sim 플래그라 con에 넣는 것만으로는 켜지지 않는다 — 프리셋에 없으면 끈다
     this.ecOn = !!(P.con && P.con.ecOn);
+    // 38차: 의무투표 국가 — 엔진엔 있었는데 어느 프리셋도 켜지 않아 호주가 투표율 57%였다(실제 90%).
+    // 과태료를 실제로 물리는 나라는 '엄격', 법만 있고 집행이 약한 나라는 '과태료'. 프리셋이 직접 정하면 그것이 우선
+    if(!(P.con && P.con.compulsory) && (P.year==null || P.year>=1990) && Sim.COMPULSORY_CC[P.cc]) this.con.compulsory=Sim.COMPULSORY_CC[P.cc];
+    // 38차: 국민발안(스위스 1891~, 이탈리아 폐지 국민투표 1970~)과 예산이 막혔을 때 되돌아갈 자리(미국 셧다운 1980~, 칠레 정부안 효력)
+    if(P.year==null || P.year>=1990){ const cc=P.cc;
+      if(!(P.con && P.con.initiative) && Sim.INITIATIVE_CC[cc]) this.con.initiative=Sim.INITIATIVE_CC[cc];
+      if(!(P.con && P.con.budgetRev) && Sim.BUDGET_REV_CC[cc]) this.con.budgetRev=Sim.BUDGET_REV_CC[cc]; }
     // 여성 참정권 — 프리셋이 말하지 않으면 1918년 전 판은 없음(뉴질랜드 1893 같은 예외는 프리셋이 직접)(10-suffrage.js)
     if(P.con && P.con.womenVote===undefined && P.year!=null && P.year<1918) this.con.womenVote=false;
     this._wsP=0; this._yvP=0; this._y16=0; this._wsNews=0;
@@ -25259,7 +25920,7 @@ class Sim {
       const mem=(EU.has(P.cc) && (y>=2004 || (six.has(P.cc) && y>=1958))) || (P.cc==='GB' && y>=1973 && y<2020);
       this.intOrg={member:!!mem, since:mem? this.tick-12*8 : null}; }
     const seed=P.seed; if(!seed||!seed.length) return;
-    { const M={KR:'ko',JP:'ja',US:'en',GB:'en',DE:'de',FR:'fr',ES:'es',RU:'ru',IT:'es',NL:'de',HU:'de',TR:'ar',DK:'de',IL:'ar',BR:'br',PT:'pt',MX:'es',AR:'es',CL:'es',CO:'es',PE:'es',UY:'es',EC:'es',BO:'es'}, nc=P.nameCulture||M[P.cc]; if(nc) this.setNameCulture(nc); }   // 인명 문화권을 먼저 — 첫 의원·대표 이름이 기본 유럽 혼합으로 지어지던 것(1962년 베를린의 Salvador Tavares)
+    { const M=Sim.NAME_CC, nc=P.nameCulture||M[P.cc]; if(nc) this.setNameCulture(nc); }   // 인명 문화권을 먼저 — 첫 의원·대표 이름이 기본 유럽 혼합으로 지어지던 것(1962년 베를린의 Salvador Tavares)
     if(this._seedMinority) this._seedMinority(P);   // 소수 집단 정체성(10-camps.js) — 정당 배정 전에
     if(this._seedXeno) this._seedXeno(P);   // 지역 정서(10-xeno.js)
     // 기존 정당 흔적 정리
@@ -25424,7 +26085,7 @@ class Sim {
     // 인명 문화권 — 프리셋이 지정하지 않으면 나라 코드(cc)로 정한다
     if(P.nameCulture) this.setNameCulture(P.nameCulture);
     else {
-      const M={KR:'ko',JP:'ja',US:'en',GB:'en',DE:'de',FR:'fr',ES:'es',RU:'ru',IT:'es',NL:'de',HU:'de',TR:'ar',DK:'de',IL:'ar',BR:'br',PT:'pt',MX:'es',AR:'es',CL:'es',CO:'es',PE:'es',UY:'es',EC:'es',BO:'es'};
+      const M=Sim.NAME_CC;
       if(M[P.cc]) this.setNameCulture(M[P.cc]);
     }
     // 복수 공천 (일본 중선거구기 재현)
@@ -26181,7 +26842,7 @@ class Sim {
     usa: Sim._patch({resource:0.14, cc:'US', 
       // 지역 정서(10-xeno.js) — 흑인 인구 비율(2020 인구조사)과 오늘의 백인 배타 정서 기준값. 흑인 유권자 열에 아홉은 민주당
       minority:{name:'흑인', share:0.124, excl:0.2, host:0.3, law:true, lean:{'민주당':7}, reg:{'캘리포니아':0.057,'텍사스':0.122,'플로리다':0.151,'뉴욕':0.148,'펜실베이니아':0.105,'일리노이':0.139,'오하이오':0.123,'조지아':0.310,'노스캐롤라이나':0.205,'미시간':0.135,'뉴저지':0.124,'버지니아':0.186,'워싱턴':0.040,'애리조나':0.045,'매사추세츠':0.065,'테네시':0.158,'인디애나':0.094,'메릴랜드':0.291,'미주리':0.112,'위스콘신':0.062,'콜로라도':0.038,'미네소타':0.066,'사우스캐롤라이나':0.250,'앨라배마':0.258,'루이지애나':0.314,'켄터키':0.079,'오리건':0.019,'오클라호마':0.070,'코네티컷':0.103,'유타':0.011,'아이오와':0.038,'네바다':0.093,'아칸소':0.149,'미시시피':0.366,'캔자스':0.055,'뉴멕시코':0.020,'네브래스카':0.048,'아이다호':0.007,'웨스트버지니아':0.035,'하와이':0.016,'뉴햄프셔':0.014,'메인':0.016,'로드아일랜드':0.057,'몬태나':0.004,'델라웨어':0.217,'사우스다코타':0.020,'노스다코타':0.031,'알래스카':0.029,'버몬트':0.013,'와이오밍':0.008}}, 
-      structU:-1, names:{anglo:0.8,intl:0.05,generic:0.15}, form:'PRES',     regions:50, con:{districter:'legislature',localCycle:'midterm',localSys:'FPTP',ratify:'states',fundLaw:'private',presTerm:4,presLimit:2,presOffset:0,method:'FPTP',lowerSeats:435,term:2,renewHalf:false,senate:'FEDERAL',senSeats:100,senTerm:6,senRenew:true,senClasses:3,senPower:1.0,majority:0.5,presRunoff:false,ecOn:true,ecMode:'wta',ecSize:538,ecMin:3,senFedMode:'equal',nomination:'open',primaryLaw:'closed',pork:0.3,decree:0.5,
+      structU:-1, names:{anglo:0.8,intl:0.05,generic:0.15}, form:'PRES',     regions:50, con:{voterReg:'self',districter:'legislature',localCycle:'midterm',localSys:'FPTP',ratify:'states',fundLaw:'private',presTerm:4,presLimit:2,presOffset:0,method:'FPTP',lowerSeats:435,term:2,renewHalf:false,senate:'FEDERAL',senSeats:100,senTerm:6,senRenew:true,senClasses:3,senPower:1.0,majority:0.5,presRunoff:false,ecOn:true,ecMode:'wta',ecSize:538,ecMin:3,senFedMode:'equal',nomination:'open',primaryLaw:'closed',pork:0.3,decree:0.5,
         stateSys:{'조지아':{fed:'runoff'}, '메인':{fed:'av'}, '알래스카':{fed:'av'}}},   // 34차: 주가 정하는 하원 선거 방식 — 조지아 과반 결선, 메인·알래스카 선호투표
               desc:'대통령제 · 소선거구 · 연방 상원(주별 2석, 1/3씩 개선, 대칭형)',
               seed:[ // 강한 양당제, 이념거리 큼
@@ -29144,7 +29805,7 @@ class Sim {
       const pol=this.govPolicy? this.govPolicy() : null, avgT=this.foreign.reduce((a,f)=>a+f.trade,0)/Math.max(1,this.foreign.length);
       const expo=clamp(0.3+(pol? pol.open*0.4 : 0)+(this.intlOrg?0.2:0)+avgT, 0.1, 1.3);
       this._tradeShock={start:this.tick, left:60, expo};
-      this.pushNews(3,'sev2',`<b>세계 무역 충격</b> — 값싼 수입품이 밀려든다. 제조·광업 지역 일자리 타격 (노출도 ${(expo*100).toFixed(0)}%)`);
+      this.pushNews(3,'sev2',`<b>세계 무역 충격</b>. 값싼 수입품이 밀려든다. 제조·광업 지역 일자리 타격 (노출도 ${(expo*100).toFixed(0)}%)`);
       this.chron('세계 무역 충격');
     }
     if(this._tradeShock){ const T=this._tradeShock, m=T.expo;
@@ -29171,26 +29832,30 @@ class Sim {
     if(this.warOn && !this.war){
       const L=this.leadParty, reg=this.regime;
       const hawk=clamp((L? 0.5+0.5*(L.cent[3]||0)-0.3*(L.cent[0]||0) : 0.4) + (this.milInfluence||0)/100*0.3 + (reg==='MIL'? 0.35 : (reg==='ONE'||reg==='AUTH')? 0.2 : 0), 0, 1.6);
-      for(const f of this.foreign){ if(f.puppet || f.rel>=-0.45) continue;
+      for(const f of this.foreign){ if(f.puppet || f.exiled || f.rel>=-0.45) continue;
         const H=clamp((-f.rel-0.45)/0.55, 0, 1), they=f.power*(1+1.5*clamp((f.claim||0)/0.3,0,1)), we=hawk*Math.min(3, 1/Math.max(0.1,f.power))*0.5;
         const peace=(ourDem && f.regime==='DEM')? 0.15 : 1;
-        if(this._fR() < 0.004*H*(they+we)*peace){ this._startWar(f); break; } }
+        // 39차: 세계 긴장, 핵 억지, 전쟁 피로(그쪽과 우리 따로) — 10-warera.js
+        const M=this._warMul? this._warMul(f) : {they:1, we:1};
+        if(this._fR() < 0.002*H*(they*M.they+we*M.we)*peace){ this._startWar(f); break; } }   // 38차: 분기 확률 0.002 — 실제로 분기마다 돌게 되면서 예전(사실상 반년 0.004)과 같은 빈도로 맞췄다
     }
     if(this.war) this._stepWar();
     if(this._stepMilZones) this._stepMilZones();
     // 점령지 처리를 반년 안에 고르지 않으면 정부가 정한다 — 민족주의가 강하면 편입·군정, 아니면 반환(권위주의 상대면 괴뢰국)
     if(this.pendingOcc && this.tick-this.pendingOcc.at>=6){ const L=this.leadParty, nat=L? L.cent[3]||0 : 0, f=this.foreign.find(x=>x.base===this.pendingOcc.base);
       const ch= nat>0.6? 'annexW' : nat>0.2? 'mil' : (f && f.regime!=='DEM')? 'puppet' : 'return';
-      this.pushNews(3,'norm',`<b>점령지 처리</b> — ${L? L.name : '정부'}가 정했다`); this.resolveOccupation(ch, {w:0.5, group:'one'}); }
+      this.pushNews(3,'norm',`<b>점령지 처리</b>. ${L? L.name : '정부'}가 정했다`); this.resolveOccupation(ch, {w:0.5, group:'one'}); }
   }
   _startWar(f, ours){
     if(f.real) this._startWarReal(f, ours); else this.war={ name:f.name, start:this.tick, power:f.power };
-    if(!ours) this.pushNews(4,'sev3',`<b>${f.name}와(과) 전쟁 발발</b> — ${f.real? (f.land? '국경 전면 충돌' : '바다 건너 충돌') : '국경 전면 충돌'}`);
+    if(!ours) this.pushNews(4,'sev3',`<b>${Sim._josa(f.name+'(과)')} 전쟁 발발</b>. ${f.real? (f.land? '국경 전면 충돌' : '바다 건너 충돌') : '국경 전면 충돌'}`);
     this.chron(`${f.name} 전쟁 발발`);
     this.S.stability=clamp(this.S.stability+8,0,100);      // 초기 결집
     for(let i=0;i<N;i+=2){ this.fear[i]=clamp(this.fear[i]+0.06); this.tribalism[i]=clamp(this.tribalism[i]+0.05); }
     this.milInfluence=clamp((this.milInfluence||0)+15,0,100);
     this._rally=clamp((this._rally||0)+0.5,-0.6,0.8);          // 개전 초 결집
+    if(this._excite) this._excite(0.8, Sim._josa(`${f.name}(과)의 전쟁`));    // 39차: 전쟁이 세계 긴장을 올린다
+    if(this._warCoalitions) this._warCoalitions(f);              // 동맹 연쇄
   }
   _stepWar(){
     const W=this.war, S=this.S;
@@ -29201,18 +29866,20 @@ class Sim {
       for(let i=0;i<N;i+=4) this.resentment[i]=clamp(this.resentment[i]+0.002);
     }
     if(W.real) return this._stepWarReal();   // 실제 이웃 — 구역 단위 전선
-    if(dur<1.5 || this._fR()>0.04) return;
+    if(dur<0.5 || this._fR()>0.15) return;   // 38차: 반년 뒤부터 분기마다 15% — 평균 2년 남짓(국가 간 전쟁의 실제 지속 기간). 예전엔 평균 12년
     const ourP = clamp(S.economy/100,0.3,2)*0.5 + ((this.milInfluence??30)/100)*0.5
-               + this.foreign.filter(f=>f.ally).length*0.12;
-    const lead=this.leadParty;
-    if(ourP > W.power*1.1){
-      this.pushNews(4,'pos',`<b>전쟁 승리</b> — ${W.name}와의 전쟁에서 승리`);
+               + this.foreign.filter(f=>f.ally).length*0.12 + (this._coalPower? this._coalPower(W.friends) : 0);
+    const lead=this.leadParty, Wp=W.power + (this._coalPower? this._coalPower(W.enemies) : 0);
+    const fW=this.foreign.find(x=>x.name===W.name);
+    if(this._warEnded) this._warEnded(fW, ourP > Wp*1.1? 'win' : 'lose', dur, ourP > Wp*1.1? 0 : 0.15, ourP > Wp*1.1? 0.15 : 0);   // 39차
+    if(ourP > Wp*1.1){
+      this.pushNews(4,'pos',`<b>전쟁 승리</b>. ${W.name}와의 전쟁에서 승리`);
       this.chron(`${W.name} 전쟁 승리`);
       S.stability=clamp(S.stability+12,0,100);
       this._rally=clamp((this._rally||0)+0.4,-0.6,0.8);          // 승리의 결집
       const f=this.foreign.find(x=>x.name===W.name); if(f) f.rel=clamp(f.rel+0.3,-1,1);
     } else {
-      this.pushNews(4,'sev3',`<b>전쟁 패배</b> — ${W.name}에 패전, 정권 정당성 붕괴`);
+      this.pushNews(4,'sev3',`<b>전쟁 패배</b>. ${W.name}에 패전, 정권 정당성 붕괴`);
       this.chron(`${W.name} 전쟁 패배`);
       S.stability=clamp(S.stability-22,0,100);
       this._rally=-0.6;                                            // 패전 — 정권 심판
@@ -29226,14 +29893,14 @@ class Sim {
   joinIntlOrg(){
     if(this.intlOrg) return;
     this.intlOrg={since:this.year()};
-    this.pushNews(3,'pos','<b>국제기구 가입</b> — 무역·안보 이익, 주권 일부 이양');
+    this.pushNews(3,'pos','<b>국제기구 가입</b>. 무역·안보 이익, 주권 일부 이양');
     this.chron('국제기구 가입');
     for(const f of this.foreign) f.rel=clamp(f.rel+0.15,-1,1);
   }
   leaveIntlOrg(){
     if(!this.intlOrg) return;
     this.intlOrg=null;
-    this.pushNews(4,'sev2','<b>국제기구 탈퇴</b> — 주권 회복, 교역 위축');
+    this.pushNews(4,'sev2','<b>국제기구 탈퇴</b>. 주권 회복, 교역 위축');
     this.chron('국제기구 탈퇴');
     this.S.economy*=0.94;
     for(const f of this.foreign) f.rel=clamp(f.rel-0.12,-1,1);
@@ -29269,14 +29936,8 @@ class Sim {
     const byB=new Map(); for(const a of NA){ const b=String(a.key).replace(/^w2?:/,'').replace(/[_:].*$/,''), row=(cuGet(a.key).D||[])[a.i]; byB.set(b,(byB.get(b)||0)+((row&&row[1])||0)); }
     const home=[...byB.entries()].sort((x,y)=>y[1]-x[1])[0]?.[0]||'', ourDem=!['AUTH','MIL','ONE'].includes(this.regime);   // 처음 만들 때는 체제가 아직 안 정해졌을 수 있다 — 독재가 아니면 민주로
     this._homeBase=home;
-    this.foreign=NB.map(o=>{ const reg= WORLD_JUNTA.has(o.base)? 'MIL' : WORLD_AUTH.has(o.base)? 'AUTH' : 'DEM';
-      // 처음 관계 = 구조적 관계(동맹 블록·적대 쌍·체제 — 07-custom.js worldRel0) + 작은 잡음. 관계는 이 값으로 천천히 돌아온다(rel0)
-      const rel0=worldRel0(home, o.base, ourDem, reg==='DEM');
-      return { name:o.name, regime:reg, real:true, base:o.base, land:!!o.land, relBase:rel0,
-        power: clamp(0.75*Math.pow(o.gdp/Math.max(1e-6,us.g),0.4), 0.12, 3.5),
-        ideo: this._fG(0,0.3), rel: clamp(rel0+this._fG(0,0.08),-1,1), rel0, rival:worldRival(home,o.base),
-        trade: clamp(0.04+0.25*Math.pow(o.gdp/Math.max(1e-6,us.g),0.3)*(o.land?1:0.7), 0.04, 0.4),
-        ally:false, sanction:false, pop:o.pop, front:[...o.front] }; });
+    // 처음 관계 = 구조적 관계(동맹 블록·적대 쌍·체제 — 07-custom.js worldRel0) + 작은 잡음. 관계는 이 값으로 천천히 돌아온다(rel0). 만드는 법은 10-warera.js _mkForeign
+    this.foreign=NB.map(o=>this._mkForeign(o, home, ourDem, us.g));
     this._natPop=us.p;
     this._foreignClaims(true);
     return true;
@@ -29288,8 +29949,13 @@ class Sim {
     const NA=this.nationAtoms(); if(!NA || !this.foreign) return;
     const ours=new Map(), own=new Set(); for(const a of NA){ const b=String(a.key).replace(/^w2?:/,'').replace(/[_:].*$/,''), row=(cuGet(a.key).D||[])[a.i]; ours.set(b,(ours.get(b)||0)+((row&&row[1])||0)); own.add(a.key+'@'+a.i);
       if(String(a.key).startsWith('w2:')){ const T=_cuTable(a.key), q=T && T.par && T.par[a.i]; if(q) own.add('w:'+q[0]+'@'+q[1]); } }
+    const own2=this._ownSet? this._ownSet() : own;
     for(const f of this.foreign){ if(!f.real || !f.base) continue; const mine=ours.get(f.base)||0;
-      let rest=0; for(const k in WORLD_ADM){ if(k.replace(/_\d+$/,'')!==f.base) continue; WORLD_ADM[k].r.forEach((r,i)=>{ if(!own.has('w:'+k+'@'+i)) rest+=r[1]||0; }); }
+      // 39차: 지금 그 나라가 가진 땅(이웃끼리 전쟁으로 넘어간 구역, 괴뢰국, 군관구는 뺀다)
+      let rest= this._atomsOfBase? this._gdpKeys(this._atomsOfBase(f.base, own2)).p : 0;
+      if(!this._atomsOfBase) for(const k in WORLD_ADM){ if(k.replace(/_\d+$/,'')!==f.base) continue; WORLD_ADM[k].r.forEach((r,i)=>{ if(!own.has('w:'+k+'@'+i)) rest+=r[1]||0; }); }
+      if(rest<=0 && !f.exiled){ f.exiled=true; this.pushNews(3,'sev2',`<b>${f.name} 망명정부</b>. 나라 땅이 남지 않았다. 되찾을 날을 기다린다`); }
+      else if(rest>0 && f.exiled) f.exiled=false;
       const claim= mine>0? mine/(mine+rest) : 0, g=clamp(claim/0.3,0,1), was=f.claim||0;
       f.claim=+claim.toFixed(3); f.pop=rest;
       const base= f.relBase??f.rel0??0, r0=+(base*(1-g) - 0.8*g).toFixed(3);
@@ -29317,8 +29983,9 @@ class Sim {
     const NA=this.nationAtoms(); if(!NA) return null;
     let bb=[1e9,1e9,-1e9,-1e9]; for(const a of NA){ const b=_llBox(atomLL(a.key,a.i)); bb=[Math.min(bb[0],b[0]),Math.min(bb[1],b[1]),Math.max(bb[2],b[2]),Math.max(bb[3],b[3])]; }
     const M=10, sel=NA.map(a=>[a.key,a.i]), mine=new Set(sel.map(([k,i])=>k+'@'+i));
-    for(const k in WORLD_ADM){ if(k.replace(/_\d+$/,'')!==W.base) continue; const E=worldBoxes(k);
-      E.P.forEach((b,i)=>{ const key='w:'+k; if(mine.has(key+'@'+i)) return; if(b[0]>bb[2]+M||b[2]<bb[0]-M||b[1]>bb[3]+M||b[3]<bb[1]-M) return; sel.push([key,i]); }); }
+    for(const a of NA) if(String(a.key).startsWith('w2:')){ const T=_cuTable(a.key), q=T && T.par && T.par[a.i]; if(q) mine.add('w:'+q[0]+'@'+q[1]); }   // 38차: 더 고운 우리 구역의 부모 구역을 상대 땅으로 또 그리면 겹친다
+    // 39차: 그 나라가 지금 가진 땅 — 이웃끼리 전쟁으로 넘어간 구역은 새 주인 것
+    for(const key of (this._atomsOfBase? this._atomsOfBase(W.base) : [])){ if(mine.has(key)) continue; const q=key.lastIndexOf('@'), k=key.slice(0,q), i=+key.slice(q+1), b=_llBox(atomLL(k,i)); if(b[0]>bb[2]+M||b[2]<bb[0]-M||b[1]>bb[3]+M||b[3]<bb[1]-M) continue; sel.push([k,i]); }
     { const f=this.foreign && this.foreign.find(x=>x.base===W.base), have=new Set(sel.map(([k,i])=>k+'@'+i));   // 예전에 그 나라가 우리에게서 가져간 땅도 그 나라 쪽
       for(const k of (f && f.gained)||[]){ if(have.has(k)) continue; const q=k.lastIndexOf('@'); sel.push([k.slice(0,q), +k.slice(q+1)]); have.add(k); } }
     const G=buildCustomGeometry(sel,{}); if(!G) return null;
@@ -29328,10 +29995,35 @@ class Sim {
     Object.defineProperty(W,'_geo',{value:{G, idx, nb, keyOfU, ours:mine}, writable:true, configurable:true, enumerable:false}); W._geoN=NREG;   // 저장하지 않는다
     return W._geo;
   }
+  // 주변국 지도(38차) — 우리, 실제 이웃, 괴뢰국, 군관구. 전쟁이 없을 때도 땅이 어떻게 나뉘었는지 보인다
+  _nbrGeo(){
+    const F=(this.foreign||[]).filter(f=>f.real || f.puppet), NA=this.nationAtoms(); if(!NA || !F.some(f=>f.real)) return null;
+    const pup=F.filter(f=>f.puppet && f.atoms && f.atoms.length), MZ=this.milZones||[];
+    const sig=[NREG, F.map(f=>f.base||f.name).join(','), pup.map(f=>f.atoms.length).join(','), MZ.map(z=>z.atoms.length).join(','), NA.length, Object.keys(this.atomOwner||{}).length].join('|');
+    if(this._nbrC && this._nbrC.sig===sig) return this._nbrC.R;
+    let bb=[1e9,1e9,-1e9,-1e9]; for(const a of NA){ const b=_llBox(atomLL(a.key,a.i)); bb=[Math.min(bb[0],b[0]),Math.min(bb[1],b[1]),Math.max(bb[2],b[2]),Math.max(bb[3],b[3])]; }
+    const M=Math.max(2.5, Math.min(6, Math.max(bb[2]-bb[0], bb[3]-bb[1])*0.35));
+    const sel=[], cls=new Map(), have=new Set();
+    const add=(key,i,c)=>{ const k=key+'@'+i; if(have.has(k)) return; have.add(k); sel.push([key,i]); cls.set(k,c); };
+    for(const a of NA) add(a.key, a.i, {t:'us'});
+    // 우리 원자가 더 고운 단위(w2)면 그 부모 구역은 이웃으로 다시 그리지 않는다(겹침)
+    const par=new Set(); for(const a of NA) if(String(a.key).startsWith('w2:')){ const T=_cuTable(a.key), q=T && T.par && T.par[a.i]; if(q) par.add('w:'+q[0]+'@'+q[1]); }
+    pup.forEach((f,pi)=>{ for(const k of f.atoms){ const q=k.lastIndexOf('@'); add(k.slice(0,q), +k.slice(q+1), {t:'pup', f}); } });
+    MZ.forEach(z=>{ for(const k of z.atoms){ const q=k.lastIndexOf('@'); add(k.slice(0,q), +k.slice(q+1), {t:'mil', z}); } });
+    // 39차: 지금 주인 기준 — 이웃끼리 전쟁으로 넘어간 구역, 우리가 할양한 땅(f.gained)도 그 나라 것
+    const own=this._ownSet();
+    for(const f of F){ if(!f.real || !f.base) continue;
+      for(const key of this._atomsOfBase(f.base, own).concat(f.gained||[])){ if(par.has(key)) continue; const q=key.lastIndexOf('@'), k=key.slice(0,q), i=+key.slice(q+1), b=_llBox(atomLL(k,i)); if(b[0]>bb[2]+M||b[2]<bb[0]-M||b[1]>bb[3]+M||b[3]<bb[1]-M) continue; add(k, i, {t:'f', f}); } }
+    const G=buildCustomGeometry(sel,{}); if(!G) return null;
+    const uc=new Array(G.n); G.R.forEach((r,j)=>{ uc[G.unitOf[j]]=cls.get(r.key+'@'+r.i)||{t:'f'}; });
+    const R={G, uc};
+    Object.defineProperty(this,'_nbrC',{value:{sig, R}, writable:true, configurable:true, enumerable:false});   // 저장하지 않는다
+    return R;
+  }
   declareWar(fi){
     const f=this.foreign && this.foreign[fi]; if(!f || this.war) return false;
     f.rel=clamp(f.rel-0.6,-1,1);
-    this.pushNews(4,'sev3',`<b>${f.name}에 선전포고</b> — 정부가 먼저 전쟁을 시작했다`);
+    this.pushNews(4,'sev3',`<b>${f.name}에 선전포고</b>. 정부가 먼저 전쟁을 시작했다`);
     for(const g of this.foreign) if(g!==f && g.regime==='DEM') g.rel=clamp(g.rel-0.12,-1,1);   // 침략국 낙인
     this._startWar(f, true);
     return true;
@@ -29349,8 +30041,8 @@ class Sim {
     for(let u=0;u<G.n;u++){ const k=keyOfU[u], p=popU(u); if(ours.has(k)){ ourTot+=p; if(lost.has(k)) lostPop+=p; } else { theirTot+=p; if(occ.has(k)) occPop+=p; } }
     theirTot=Math.max(theirTot, f.pop? Math.min(f.pop, theirTot*3) : theirTot);   // 지도 밖(멀리 떨어진 땅)도 국력에 든다
     const occSh=occPop/Math.max(1e-9,theirTot), lostSh=lostPop/Math.max(1e-9,ourTot);
-    const ourP=(clamp(S.economy/100,0.3,2)*0.5 + ((this.milInfluence??30)/100)*0.5 + this.foreign.filter(x=>x.ally).length*0.12)*(1-0.6*lostSh)*(1+0.5*(this.fiscal? this.fiscal.spendDefense||0 : 0));
-    const theirP=f.power*(1-0.6*occSh);
+    const ourP=(clamp(S.economy/100,0.3,2)*0.5 + ((this.milInfluence??30)/100)*0.5 + this.foreign.filter(x=>x.ally).length*0.12 + (this._coalPower? this._coalPower(W.friends) : 0))*(1-0.6*lostSh)*(1+0.5*(this.fiscal? this.fiscal.spendDefense||0 : 0));
+    const theirP=(f.power + (this._coalPower? this._coalPower(W.enemies) : 0))*(1-0.6*occSh);   // 39차: 동맹 참전국
     const q=ourP/Math.max(1e-6,theirP)*Math.exp(this._fG(0,0.25));
     const pois=l=>{ let n=0, t=Math.exp(-l), p=1; while(n<8){ p*=this._fR(); if(p<t) break; n++; } return n; };
     const nUs=pois(clamp(1.0*(q-0.8),0,3)), nThem=pois(clamp(1.0*(1/q-0.8),0,3));
@@ -29360,13 +30052,21 @@ class Sim {
       if(!out.length){ // 바다 건너 — 해안 구역을 상륙 목표로(몫 절반)
         for(let u=0;u<G.n;u++) if(held(u)!==mineSide && G.coast[u] && this._fR()<0.5) out.push(u); }
       return out; };
-    const take=(n, mineSide)=>{ const T=[]; for(let k=0;k<n;k++){ const F=front(mineSide); if(!F.length) break; const u=F[(this._fR()*F.length)|0], key=keyOfU[u];
-        if(mineSide){ if(ours.has(key)) lost.delete(key); else occ.add(key); } else { if(ours.has(key)) lost.add(key); else occ.delete(key); }
-        T.push(G.names[u]); } return T; };
+    // 38차: 전선은 선으로 민다 — 예전엔 맞닿은 구역 아무 데서나 하나씩 골라, 점령지가 손가락처럼 뻗고 가운데가 뚫린 채 남았다.
+    //   이제 이미 쥔 이웃이 많은 구역(돌출부, 움푹 들어간 곳)부터 먹고, 사방이 둘러싸인 구역은 포위되어 저절로 넘어온다
+    const flip=(u, mineSide)=>{ const key=keyOfU[u]; if(mineSide){ if(ours.has(key)) lost.delete(key); else occ.add(key); } else { if(ours.has(key)) lost.add(key); else occ.delete(key); } };
+    const take=(n, mineSide)=>{ const T=[]; for(let k=0;k<n;k++){ const F=front(mineSide); if(!F.length) break;
+        const w=F.map(u=>{ const L=nb[u].length||1, h=nb[u].filter(v=>held(v)===mineSide).length; return Math.pow(h/L,2)+0.04; }), tw=w.reduce((a,b)=>a+b,0);
+        let x=this._fR()*tw, q=0; while(q<F.length-1 && (x-=w[q])>0) q++;
+        const u=F[q]; flip(u, mineSide); T.push(G.names[u]); } return T; };
+    const pocket=(mineSide)=>{ const T=[]; for(let pass=0;pass<4;pass++){ let any=false;
+        for(let u=0;u<G.n;u++){ if(held(u)===mineSide || !nb[u].length) continue; if(nb[u].every(v=>held(v)===mineSide)){ flip(u, mineSide); T.push(G.names[u]); any=true; } }
+        if(!any) break; } return T; };
     const gU=take(nUs, true), gT=take(nThem, false);
+    gU.push(...pocket(true)); gT.push(...pocket(false));   // 포위된 구역
     W.occ=[...occ]; W.lost=[...lost]; this._lostFrac=this._warLostFrac();
     if(gU.length || gT.length){ W.log.push({t:this.tick, us:gU, them:gT}); if(W.log.length>40) W.log.shift();
-      this.pushNews(3, gT.length>gU.length? 'sev2' : 'norm', `<b>전선</b> — ${gU.length? `${gU.slice(0,3).join('·')}${gU.length>3?' 등':''} 점령` : ''}${gU.length&&gT.length? ' · ' : ''}${gT.length? `${gT.slice(0,3).join('·')}${gT.length>3?' 등':''} 빼앗김` : ''}`); }
+      this.pushNews(3, gT.length>gU.length? 'sev2' : 'norm', `<b>전선</b>. ${gU.length? `${gU.slice(0,3).join('·')}${gU.length>3?' 등':''} 점령` : ''}${gU.length&&gT.length? ' · ' : ''}${gT.length? `${gT.slice(0,3).join('·')}${gT.length>3?' 등':''} 빼앗김` : ''}`); }
     // 점령된 우리 지역 — 공포·경제
     if(lostSh>0){ S.economy*=1-0.01*lostSh; for(let i=0;i<N;i+=3){ const fr=this._lostFrac? this._lostFrac[this.region[i]] : 0; if(fr>0){ this.fear[i]=clamp(this.fear[i]+0.02*fr); } } }
     // 끝 — 수도·인구
@@ -29384,21 +30084,22 @@ class Sim {
   _natRegOf(key){ const NA=this._natCache && this._natCache.n===NREG? this._natCache : (this._natCache={n:NREG, m:new Map((this.nationAtoms()||[]).map(a=>[a.key+'@'+a.i, a.r]))}); return NA.m.get(key); }
   _endWarReal(end, f, occSh, lostSh){
     const W=this.war, S=this.S, lead=this.leadParty;
+    if(this._warEnded) this._warEnded(f, end, (this.tick-W.start)/12, lostSh, occSh);   // 39차: 전쟁 피로와 긴장
     if(end==='win'){
-      this.pushNews(4,'pos',`<b>전쟁 승리</b> — ${W.name}${occSh>=0.5? '이(가) 항복했다' : '와(과) 유리한 강화'} · 점령지 ${W.occ.length}곳(상대 인구의 ${(occSh*100).toFixed(0)}%)`);
+      this.pushNews(4,'pos',`<b>전쟁 승리</b>. ${Sim._josa(W.name+(occSh>=0.5? '(이) 항복했다' : '(과) 유리한 강화'))}, 점령지 ${W.occ.length}곳(상대 인구의 ${(occSh*100).toFixed(0)}%)`);
       this.chron(`${W.name} 전쟁 승리 (점령 ${W.occ.length}곳)`);
       S.stability=clamp(S.stability+12,0,100); this._rally=clamp((this._rally||0)+0.4,-0.6,0.8);
       if(W.occ.length) this.pendingOcc={base:W.base, name:W.name, atoms:W.occ.slice(), at:this.tick, share:occSh};
     } else if(end==='lose'){
       // 강화 조약 — 이긴 쪽은 쥔 땅을 가져간다(수도가 든 지역은 돌려받는다). 땅이 없으면 배상금만
       const lostK=(W.lost||[]).slice(), took= lostK.length? this.cedeAtoms(lostK, {name:W.name, base:W.base}) : 0;
-      this.pushNews(4,'sev3',`<b>전쟁 패배</b> — ${W.name}에 패전 · ${took? `강화 조약으로 ${took}곳을 넘겨줬다` : '점령지는 돌려받고 배상금을 문다'}`);
+      this.pushNews(4,'sev3',`<b>전쟁 패배</b>. ${W.name}에 패전 · ${took? `강화 조약으로 ${took}곳을 넘겨줬다` : '점령지는 돌려받고 배상금을 문다'}`);
       this.chron(`${W.name} 전쟁 패배${took? ` — ${took}곳 할양` : ''}`);
       S.stability=clamp(S.stability-22,0,100); this._rally=-0.6; S.economy*=0.95;
       if(lead && lead.leader){ lead.leader.falls=(lead.leader.falls||0)+1; lead.leader.retired=true; lead.leader=null; }
       this.milInfluence=clamp((this.milInfluence||0)+18,0,100);
     } else {
-      this.pushNews(4,'norm',`<b>휴전</b> — ${W.name}와(과) 전쟁 전 국경으로 돌아간다`);
+      this.pushNews(4,'norm',`<b>휴전</b>. ${Sim._josa(W.name+'(과)')} 전쟁 전 국경으로 돌아간다`);
       this.chron(`${W.name} 휴전`);
     }
     f.rel=clamp(f.rel+(end==='win'? 0.2 : 0.1),-1,1);
@@ -29412,16 +30113,18 @@ class Sim {
     o=o||{}; const P=this.pendingOcc; if(!P) return false; this.pendingOcc=null;
     const f=this.foreign.find(x=>x.base===P.base);
     const shareOfThem=P.share||0;
-    if(choice==='return'){ if(f) f.rel=clamp(f.rel+0.25,-1,1); this.pushNews(3,'pos',`<b>점령지 반환</b> — ${P.name}에 ${P.atoms.length}곳을 돌려줬다`); this.chron(`${P.name} 점령지 반환`); return true; }
+    if(choice==='return'){ if(f) f.rel=clamp(f.rel+0.25,-1,1); this.pushNews(3,'pos',`<b>점령지 반환</b>. ${P.name}에 ${P.atoms.length}곳을 돌려줬다`); this.chron(`${P.name} 점령지 반환`); return true; }
     if(f) f.power=Math.max(0.1, f.power*(1-0.7*shareOfThem));
     if(choice==='mil'){ const pop=P.atoms.reduce((s,k)=>{ const q=k.lastIndexOf('@'), X=cuGet(k.slice(0,q)); return s+((X && X.D[+k.slice(q+1)]||[])[1]||0); },0);
       (this.milZones||(this.milZones=[])).push({base:P.base, name:P.name, atoms:P.atoms, pop, since:this.tick, unrest:0.4});
       this.milInfluence=clamp((this.milInfluence||0)+6,0,100);
       for(const g of this.foreign) if(g.regime==='DEM' && g!==f) g.rel=clamp(g.rel-0.06,-1,1);
-      this.pushNews(4,'sev2',`<b>군관구 설치</b> — ${P.name} 점령지 ${P.atoms.length}곳을 군정으로 다스린다(국토 밖 · 투표 없음)`); this.chron(`${P.name} 점령지 군관구`); return true; }
-    if(choice==='puppet'){ this.foreign.push({name:`${P.name} 괴뢰국`, regime:'AUTH', real:false, puppet:true, power:Math.max(0.1,(f? f.power : 0.5)*0.4), ideo:this._fG(0,0.3), rel:0.85, trade:0.12, ally:true, sanction:false});
+      this.pushNews(4,'sev2',`<b>군관구 설치</b>. ${P.name} 점령지 ${P.atoms.length}곳을 군정으로 다스린다(국토 밖 · 투표 없음)`); this.chron(`${P.name} 점령지 군관구`);
+      this._foreignClaims(false); if(this._refreshForeign) this._refreshForeign(); return true; }
+    if(choice==='puppet'){ this.foreign.push({name:`${P.name} 괴뢰국`, regime:'AUTH', real:false, puppet:true, atoms:P.atoms.slice(), base:P.base, /* 38차: 땅을 기억해 주변국 지도에 그린다 */ power:Math.max(0.1,(f? f.power : 0.5)*0.4), ideo:this._fG(0,0.3), rel:0.85, trade:0.12, ally:true, sanction:false});
       for(const g of this.foreign) if(g.regime==='DEM' && g!==f) g.rel=clamp(g.rel-0.08,-1,1);
-      this.pushNews(4,'sev2',`<b>괴뢰국 수립</b> — ${P.name} 점령지 ${P.atoms.length}곳에 우리에게 기댄 정권을 세웠다`); this.chron(`${P.name} 괴뢰국 수립`); return true; }
+      this.pushNews(4,'sev2',`<b>괴뢰국 수립</b>. ${P.name} 점령지 ${P.atoms.length}곳에 우리에게 기댄 정권을 세웠다`); this.chron(`${P.name} 괴뢰국 수립`);
+      this._foreignClaims(false); if(this._refreshForeign) this._refreshForeign(); return true; }
     const w= choice==='annex0'? 0 : choice==='annexW'? clamp(o.w??0.5,0.05,0.95) : 1;
     return this.annexAtoms(P.atoms, {w, group:o.group||'one', name:P.name, base:P.base});
   }
@@ -29435,7 +30138,7 @@ class Sim {
       this.milInfluence=clamp((this.milInfluence||0)+1+8*sh,0,100);   // 군정이 군부를 키운다
       this.S.economy*=1-0.01*sh*Z.unrest;                              // 점령 유지비
       Z.unrest=clamp(Z.unrest+this._fG(0.02,0.05),0.05,1);
-      if(this._fR()<0.25*Z.unrest) this.pushNews(2,'sev2',`<b>${Z.name} 점령지 저항</b> — 군관구에서 무장 저항, 진압 비용이 늘어난다`); }
+      if(this._fR()<0.25*Z.unrest) this.pushNews(2,'sev2',`<b>${Z.name} 점령지 저항</b>. 군관구에서 무장 저항, 진압 비용이 늘어난다`); }
   }
   // ── 할양 — 진 전쟁의 대가. 국토를 그 땅 없이 다시 짓는다 ──
   // 지역 안 일부 구역만 잃으면 그 지역은 작아지고, 모든 구역을 잃으면 지역이 사라진다(지역 번호가 당겨진다).
@@ -29492,9 +30195,9 @@ class Sim {
     if(f){ f.gained=[...new Set([...(f.gained||[]), ...ceded.map(a=>a.key+'@'+a.i)])]; f.power=Math.min(1, f.power*(1+0.5*share)); f.rival=true; f.rel0=Math.min(f.rel0??0, -0.5); }
     (this.lostLands||(this.lostLands=[])).push({base:o.base, name:o.name, n:ceded.length, regions:keepR.length<oldN? oldN-keepR.length : 0, share:+share.toFixed(3), t:this.tick});
     if(this._customSpec){ this._customSpec.sel=sel; this._customSpec.merges=merges; this._customSpec.lean=sel.map(([kk,ii])=>{ const p=pm.get(kk+'@'+ii); return p? {pop:p} : null; }); }
-    this._foreignClaims(false);
+    this._foreignClaims(false); if(this._refreshForeign) this._refreshForeign();
     this.recomputeStats && this.recomputeStats();
-    this.pushNews(4,'sev3',`<b>할양</b> — ${o.name||''}에 ${ceded.length}곳(인구의 ${(share*100).toFixed(0)}%)을 넘겼다${oldN>newN? ` · 지역 ${oldN-newN}곳이 지도에서 사라졌다` : ''}${moved? ` · 시민 ${moved}명이 남은 땅으로 옮겼다` : ''}`);
+    this.pushNews(4,'sev3',`<b>할양</b>. ${o.name||''}에 ${ceded.length}곳(인구의 ${(share*100).toFixed(0)}%)을 넘겼다${oldN>newN? ` · 지역 ${oldN-newN}곳이 지도에서 사라졌다` : ''}${moved? ` · 시민 ${moved}명이 남은 땅으로 옮겼다` : ''}`);
     this._mapDirty=true;
     return ceded.length;
   }
@@ -29519,7 +30222,7 @@ class Sim {
     const popMul=sel.map(([k,i])=>pm.get(k+'@'+i)||1), seed=(this._cuSeed!=null? this._cuSeed : 7);
     const w=applyCustomWorld(sel, seed, 0.60, popMul, merges); if(!w || NREG!==oldN+groups.length){ this.pushNews(3,'norm','편입 실패 — 국토를 다시 짓지 못했다'); return false; }
     const newN=NREG;
-    this._foreignClaims(false);   // 편입한 나라는 잃은 땅이 늘었다
+    this._foreignClaims(false); if(this._refreshForeign) this._refreshForeign();   // 편입한 나라는 잃은 땅이 늘었다
     // 지역별 배열 늘리기 — 형식 배열(길이 = 옛 지역 수)은 모두, 일반 배열은 아는 것만
     const LIST=['localIssues','_regPsy','_regIdent','_stateLean','_senStateSeats'];
     for(const [k,v] of Object.entries(this)){
@@ -29554,13 +30257,13 @@ class Sim {
     if(this._customSpec){ this._customSpec.sel=sel; this._customSpec.merges=merges; this._customSpec.lean=sel.map(([kk,ii])=>{ const p=pm.get(kk+'@'+ii); return p? {pop:p} : null; }); }
     this.recomputeStats && this.recomputeStats();
     const how= o.w===0? '참정권 없이(식민지형)' : o.w<1? `차등 투표(한 표 = ${(+o.w).toFixed(2)}표)` : '완전 편입';
-    this.pushNews(4,'sev2',`<b>${o.name||''} 점령지 편입</b> — ${add.length}곳을 ${groups.length}개 지역으로 본토에 넣었다 · ${how} · 시민 ${k}명이 그곳 사람이 됐다`);
+    this.pushNews(4,'sev2',`<b>${o.name||''} 점령지 편입</b>. ${add.length}곳을 ${groups.length}개 지역으로 본토에 넣었다 · ${how} · 시민 ${k}명이 그곳 사람이 됐다`);
     this.chron(`${o.name||''} 점령지 편입 — ${how}`);
     for(const g of this.foreign) if(g.regime==='DEM' && g.base!==o.base) g.rel=clamp(g.rel-0.1,-1,1);
     this._mapDirty=true;
     return true;
   }
-  static EXTRA_SAVE = ['estateNames','_nameCulture','namePool','customPeople','customParties','immig','lostLands','citRule','popIndex','_tfr0','_hous0','_netMig','_mortA','_immN','mu','sd','pc1','pc2','intel','feuds','policyOpinion','noParty','emergency','stats',
+  static EXTRA_SAVE = ['_lean','_demoLog','_wv','_axisEtaNow','_camp','_accomLog','_turfMap','_wingBrand','_lastSlate','_lsM',   /* 39차: 불러오면 비던 것(재현성 감사) */ 'estateNames','_nameCulture','namePool','customPeople','customParties','immig','lostLands','citRule','popIndex','_tfr0','_hous0','_netMig','_mortA','_immN','mu','sd','pc1','pc2','intel','feuds','policyOpinion','noParty','emergency','stats',
     '_locMean','houseEff','_axisW','imprintAx','imprintW','gamsonLog','rollcalls','_mpUid','predGame','district','_lastND','_dmap','_tradeShock','lastTradeShock','_popCenter','nomLog','seatMoves','_lowerStats','_bonusRec','_dissolveParty','_exitPoll','_base','_pv','_regPsy','_customLean','_regVoteT','tlLog','tlParties'];
   serialize(){
     if(this.finishTick) this.finishTick();   // 하던 틱(화면 루프의 시간 쪼개기)을 마저 끝내고 담는다
@@ -31022,6 +31725,8 @@ Object.assign(UI, {
       ? `집권: ${gov.map(p=>`<span style="color:${p.color}">${p.name}</span>`).join(' + ')} (${gs}석)`
         + (cs.length? `<div style="font-size:10.5px;color:var(--tx3);margin-top:3px">각외 협력(신임과 공급): ${cs.map(p=>`<span style="color:${p.color}">${p.name}</span>`).join(', ')} +${csSeats}석</div>`:'')
       : '집권 세력 없음 — 정당 형성 대기 중';
+    { const FS=s.formationStatus && s.formationStatus();   // 38차: 조각 협상 중이면 과도 정부임을 밝힌다
+      if(FS) $('#govInfo').innerHTML=`<div style="font-size:11px;color:var(--am);margin-bottom:3px"><b>조각 협상 ${FS.day}일째</b>, 구성권: ${FS.lead}. 지금 정부는 과도 정부라 큰 법안을 내지 못한다</div>`+$('#govInfo').innerHTML.replace('집권:','과도 정부:'); }
     // 여/야 의석 바 (가운데 눈금 = 과반 150석)
     const occupied=s.parties.reduce((a,p)=>a+p.seats,0);
     $('#gvGov').style.width=(gs/LS*100)+'%';
@@ -31798,9 +32503,17 @@ Object.assign(UI, {
     if(!F.length){ host.innerHTML='<div class="muted" style="font-size:11px">국제 관계가 아직 형성되지 않았다.</div>'; return; }
     let html='';
     if(s.war) html+=`<div style="padding:7px 10px;border-radius:8px;background:rgba(208,96,79,0.14);border:1px solid rgba(208,96,79,0.4);font-size:11.5px;color:#d98a7c;margin-bottom:8px">
-      ⚔ <b>${s.war.name}와 전쟁 중</b> (${Math.round((s.tick-s.war.start)/12)}년째)${s.war.real? ` · 점령 ${s.war.occ.length}곳 · 빼앗김 ${s.war.lost.length}곳` : ''}</div>`
+      ⚔ <b>${Sim._josa(s.war.name+'(과)')} 전쟁 중</b> (${Math.round((s.tick-s.war.start)/12)}년째)${s.war.real? `, 점령 ${s.war.occ.length}곳, 빼앗김 ${s.war.lost.length}곳` : ''}${(s.war.enemies||[]).length? `<br>상대 편 참전: ${s.war.enemies.join(', ')}` : ''}${(s.war.friends||[]).length? `<br>우리 편 참전: ${s.war.friends.join(', ')}` : ''}</div>`
       + (s.war.real? this._warMapHtml() : '');
+    if(!(s.war && s.war.real)) html+=this._nbrMapHtml();   // 38차: 전쟁이 없을 때는 주변국 지도
     html+=this._occHtml();
+    // 39차: 세계 긴장, 전쟁 피로, 핵, 이웃끼리 전쟁
+    { const E=s.warEraStatus && s.warEraStatus(); if(E){ const c=E.T<1.4? 'var(--tx2)' : E.T<2.2? 'var(--am)' : '#d0604f';
+      html+=`<div style="font-size:11px;margin-bottom:7px;line-height:1.7"><span style="color:${c}" title="전쟁(우리 것이든 이웃끼리든), 국제 위기, 경제 위기, 군비가 올리고 반감기 4년으로 식는다. 전쟁 확률이 이 값에 비례한다. 위기는 긴장이 높을수록 잦다">세계 긴장 <b>${E.T.toFixed(2)}</b> (${E.level})</span>`
+        + (E.weary>0.05? `<span class="mut10" style="margin-left:10px" title="길고 비싸게 싸운 뒤엔 개전 의지가 꺾인다. 반감기 10년">전쟁 피로 ${E.weary.toFixed(2)}</span>` : '')
+        + (E.nuke? `<span class="mut10" style="margin-left:10px" title="양쪽 다 핵이 있으면 직접 전쟁 확률이 12분의 1">핵 보유</span>` : '')
+        + (E.log.length? `<div class="mut10">최근: ${E.log.slice(0,3).map(x=>x.why).join(', ')}</div>` : '')
+        + E.fwars.map(w=>`<div style="color:#d98a7c">⚔ ${Sim._josa(w.an+'(과)')} ${w.bn} 전쟁 ${Math.max(1,Math.round(w.yrs))}년째${w.moved? `, 국경 ${w.moved}곳 바뀜` : ''}</div>`).join('') + `</div>`; } }
     if(s.intlOrg) html+=`<div style="font-size:10.5px;color:#8fb36e;margin-bottom:7px">🌐 국제기구 가입 중 (${s.intlOrg.since}년~)</div>`;
     if(Math.abs(s._rally||0)>0.03) html+=`<div style="font-size:10.5px;margin-bottom:7px;color:${s._rally>0?'#a8c4d8':'#d98a7c'}">${s._rally>0? '🏳 결집 효과 — 위기 속에 정부 지지가 모인다' : '⚠ 패전 심판 — 정부 지지가 무너진다'} (${(s._rally*100).toFixed(0)})</div>`;
     if(s._tradeShock) html+=`<div style="font-size:10.5px;margin-bottom:7px;color:#d9a04f">📦 세계 무역 충격 진행 중 — 제조·광업 지역 저학력층 타격 (노출도 ${(s._tradeShock.expo*100).toFixed(0)}%)</div>`;
@@ -31818,11 +32531,13 @@ Object.assign(UI, {
         ${f.ally?'<span style="font-size:9px;color:#8fb36e">동맹</span>':''}
         ${f.claim>=0.02? `<span style="font-size:9px;color:#d9a04f" title="그 나라 사람 ${(f.claim*100).toFixed(0)}%가 우리 국토에 산다 — 되찾고 싶어한다(관계 기준점↓ · 먼저 칠 가능성↑)">실지 ${(f.claim*100).toFixed(0)}%</span>`:''}
         ${f.sanction?'<span style="font-size:9px;color:var(--rd)">제재</span>':''}
+        ${f.exiled?'<span style="font-size:9px;color:var(--am)" title="나라 땅이 남지 않았다. 싸우지 못하고 실지 회복만 노린다">망명정부</span>':''}
+        ${(f.weary||0)>0.3?`<span class="mut10" title="전쟁 피로 — 개전 의지가 꺾여 있다">피로 ${f.weary.toFixed(1)}</span>`:''}
         ${f.real? `<span class="mut10" title="국력 = 0.75 × (그 나라 경제 규모 ÷ 우리)^0.4 · ${f.land? '땅으로 맞닿음' : '바다 건너'}">${f.land? '⛰' : '🌊'} ${f.power.toFixed(2)}</span>` : ''}
-        ${f.real && !s.war && !f.puppet? `<button class="cOpt" data-fwar="${F.indexOf(f)}" style="padding:1px 6px;font-size:10px" title="선전포고 — 민주국가들과 관계가 나빠진다">⚔</button>` : ''}
+        ${f.real && !s.war && !f.puppet && !f.exiled? `<button class="cOpt" data-fwar="${F.indexOf(f)}" style="padding:1px 6px;font-size:10px" title="선전포고 — 민주국가들과 관계가 나빠진다">⚔</button>` : ''}
       </div>`;}).join('');
     if(this._warAsk!=null && F[this._warAsk] && !s.war) html+=`<div style="margin:6px 0;padding:6px 9px;border-radius:8px;border:1px solid rgba(208,96,79,0.45);font-size:11px">정말 <b>${F[this._warAsk].name}</b>에 선전포고할까? <button class="cOpt" data-fwarok="${this._warAsk}" style="padding:1px 8px">⚔ 선전포고</button> <button class="cOpt" data-fwarno="1" style="padding:1px 8px">취소</button></div>`;
-    if(F.some(f=>f.real)) html+=`<div class="mut10" style="margin-top:4px">실제 이웃 — 지금 국토에 땅으로 맞닿거나(⛰) 바다 건너 200km 안(🌊)인 나라. 숫자는 우리 대비 국력</div>`;
+    if(F.some(f=>f.real)) html+=`<div class="mut10" style="margin-top:4px">실제 이웃. 지금 국토에 땅으로 맞닿거나(⛰) 바다 건너 200km 안(🌊)인 나라. 숫자는 우리 대비 국력</div>`;
     const thr=s._threat||0;
     if(thr>0.2) html+=`<div style="margin-top:7px;font-size:10.5px;color:var(--am)">⚠ 안보 위협 ${(thr*100).toFixed(0)} — 결집 효과로 여당 지지 상승 중</div>`;
     host.innerHTML=html;
@@ -31843,10 +32558,30 @@ Object.assign(UI, {
   _warMapHtml(){ const s=this.sim, R=s._warGeo && s._warGeo(); if(!R) return '';
     const occ=new Set(s.war.occ), lost=new Set(s.war.lost), {G, keyOfU, ours}=R;
     let h=`<svg viewBox="0 0 460 330" style="width:100%;max-height:260px;background:rgba(16,25,26,0.6);border-radius:8px;margin-bottom:6px">`;
-    for(let u=0;u<G.n;u++){ const k=keyOfU[u], mine=ours.has(k), fill= mine? (lost.has(k)? '#a3243b' : '#786641') : (occ.has(k)? '#3fae7a' : '#5a3b40');
-      h+=`<path d="${G.paths[u]}" fill="${fill}" stroke="rgba(255,255,255,0.35)" stroke-width="0.4"><title>${G.names[u]}${mine? (lost.has(k)? ' — 빼앗김' : ' — 우리') : (occ.has(k)? ' — 우리가 점령' : ` — ${s.war.name}`)}</title></path>`; }
-    const lg=(s.war.log||[]).slice(-3).reverse().map(x=>`<div>${Math.floor(x.t/12)}년 ${x.t%12+1}월 — ${x.us.length? '점령 '+x.us.slice(0,3).join('·')+(x.us.length>3?' 등':'') : ''}${x.us.length&&x.them.length? ' · ' : ''}${x.them.length? '빼앗김 '+x.them.slice(0,3).join('·') : ''}</div>`).join('');
-    return h+'</svg>'+`<div class="mut10" style="margin-bottom:8px">🟦 우리 · 🟩 우리가 점령 · 🟥 빼앗김 · 붉은 회색 ${s.war.name}${lg? '<br>'+lg : ''}</div>`; },
+    const C={us:'#786641', lost:'#a3243b', occ:'#3fae7a', them:'#5a3b40'};
+    // 38차: 상대 땅을 먼저, 우리 땅을 나중에 — 해상도가 다른 국경선이 겹쳐도 우리 국경이 위에 온다
+    const order=[...Array(G.n).keys()].sort((a,b)=>(ours.has(keyOfU[a])?1:0)-(ours.has(keyOfU[b])?1:0));
+    for(const u of order){ const k=keyOfU[u], mine=ours.has(k), fill= mine? (lost.has(k)? C.lost : C.us) : (occ.has(k)? C.occ : C.them);
+      h+=`<path d="${G.paths[u]}" fill="${fill}" stroke="rgba(255,255,255,0.35)" stroke-width="0.4"><title>${G.names[u]}${mine? (lost.has(k)? ', 빼앗김' : ', 우리') : (occ.has(k)? ', 우리가 점령' : `, ${s.war.name}`)}</title></path>`; }
+    const lg=(s.war.log||[]).slice(-3).reverse().map(x=>`<div>${Math.floor(x.t/12)}년 ${x.t%12+1}월: ${x.us.length? '점령 '+x.us.slice(0,3).join(', ')+(x.us.length>3?' 등':'') : ''}${x.us.length&&x.them.length? '. ' : ''}${x.them.length? '빼앗김 '+x.them.slice(0,3).join(', ') : ''}</div>`).join('');
+    const sw=(c,t)=>`<span style="display:inline-flex;align-items:center;gap:4px;margin-right:10px"><i style="width:9px;height:9px;border-radius:2px;background:${c};display:inline-block"></i>${t}</span>`;
+    return h+'</svg>'+`<div class="mut10" style="margin-bottom:8px">${sw(C.us,'우리')}${sw(C.occ,'우리가 점령')}${sw(C.lost,'빼앗김')}${sw(C.them,s.war.name)}${lg? '<br>'+lg : ''}</div>`; },
+  // 주변국 지도(38차) — 우리, 이웃 나라, 괴뢰국, 군관구에 이름을 단다
+  _nbrMapHtml(){ const s=this.sim, R=s._nbrGeo && s._nbrGeo(); if(!R) return '';
+    const {G, uc}=R, C={us:'#786641', pup:'#4f7fa8', mil:'#9c6b2f', ally:'#3e5b4c', foe:'#5a3b40', other:'#3d474c'};
+    const col=c=> c.t==='us'? C.us : c.t==='pup'? C.pup : c.t==='mil'? C.mil : !c.f? C.other : c.f.ally? C.ally : (c.f.rel??0)<-0.45? C.foe : C.other;
+    const grp=c=> c.t==='us'? 'us' : c.t==='pup'? 'p:'+c.f.name : c.t==='mil'? 'm:'+c.z.name : 'f:'+(c.f? c.f.name : '?');
+    const order=[...Array(G.n).keys()].sort((a,b)=>(uc[a].t==='us'?1:0)-(uc[b].t==='us'?1:0));
+    let h=`<svg viewBox="0 0 460 330" style="width:100%;max-height:280px;background:rgba(16,25,26,0.6);border-radius:8px;margin-bottom:6px">`;
+    for(const u of order){ const c=uc[u]; h+=`<path d="${G.paths[u]}" fill="${col(c)}" stroke="rgba(255,255,255,${c.t==='us'? 0.35 : 0.18})" stroke-width="0.4"><title>${G.names[u]}</title></path>`; }
+    // 나라 이름 — 그 나라 구역 라벨 위치의 넓이 가중 평균(가장 큰 덩어리 쪽으로)
+    const L=new Map(); for(let u=0;u<G.n;u++){ const g=grp(uc[u]), [x,y]=G.labels[u]; const o=L.get(g)||{x:0,y:0,n:0,c:uc[u]}; o.x+=x/2; o.y+=y/2; o.n++; L.set(g,o); }
+    for(const [g,o] of L){ const x=o.x/o.n, y=o.y/o.n; if(x<8||x>452||y<8||y>322) continue;
+      const nm= g==='us'? (s.country||'우리') : g.slice(2) + (o.c.t==='mil'? ' 군관구' : '');
+      h+=`<text x="${x.toFixed(1)}" y="${y.toFixed(1)}" text-anchor="middle" font-size="${g==='us'? 11 : o.c.t==='pup'? 10 : 9}" font-weight="${o.c.t==='f'? 400 : 600}" fill="${o.c.t==='pup'? '#cfe3f5' : '#ece4d4'}" stroke="rgba(10,14,15,0.85)" stroke-width="2.4" paint-order="stroke">${nm}</text>`; }
+    const sw=(c,t)=>`<span style="display:inline-flex;align-items:center;gap:4px;margin-right:10px"><i style="width:9px;height:9px;border-radius:2px;background:${c};display:inline-block"></i>${t}</span>`;
+    const hasP=[...L.values()].some(o=>o.c.t==='pup'), hasM=[...L.values()].some(o=>o.c.t==='mil');
+    return h+'</svg>'+`<div class="mut10" style="margin-bottom:8px">${sw(C.us,'우리')}${hasP? sw(C.pup,'괴뢰국') : ''}${hasM? sw(C.mil,'군관구') : ''}${sw(C.ally,'동맹')}${sw(C.foe,'적대')}${sw(C.other,'그 밖의 이웃')}</div>`; },
   // 점령지 처리 · 군관구
   _occHtml(){ const s=this.sim; let h='';
     const P=s.pendingOcc;
@@ -37332,10 +38067,21 @@ Object.assign(UI, {
         ? `행정부: ${s.president.indep? '무소속 대통령 (<b style="color:'+PP.color+'">'+PP.name+'</b> 지지) · 지지 정당' : '<b style="color:'+PP.color+'">'+PP.name+'</b> 대통령 · 소속당'} ${ps}석 (${(ps/T*100).toFixed(0)}%) — `
           + (ps>T/2? '<b style="color:#a9bd6a">단점정부</b> · 의회도 여당이 장악' : '<b style="color:#d39a45">분점정부</b> · 법안마다 야당과 협상해야 한다')
         : '행정부 공백 — 대통령 선거를 기다린다';
-    } else
-    $('#elGov').innerHTML= govPs.length
+    } else {
+    // 38차: 개표 밤은 제1당과 과반까지 모자란 의석에서 끝나고, 조각 협상은 다음 장면으로 — 구성권이 어떻게 넘어갔고 누가 왜 빠졌나
+    const FM=rec.formation; let fh='';
+    if(FM && FM.first){ const f=FM.first, fp=rec.results.find(r=>r.id===f.id), col=fp? fp.color : 'var(--tx)';
+      fh=`<div style="margin-bottom:6px"><b style="color:${col}">${f.name}</b> ${f.seats}석${f.streak>=2? `, <b>${f.streak}연속</b> 제1당` : ', 제1당'}${FM.short>0? `, 과반까지 <b>${FM.short}석</b> 부족` : ', 단독 과반'}</div>`;
+      const R=FM.rounds||[], show= R.length && (FM.short>0 || R.length>1);
+      if(!FM.done) fh+=`<div style="font-size:11.5px;color:var(--am)">조각 협상 중. ${R[0]? `1차 구성권은 <b>${R[0].fb!==R[0].lead? R[0].fb+'</b>('+R[0].lead+' 중심, ' : R[0].lead+'</b>('}${R[0].fbSeats}석)` : ''}. 결과는 협상이 끝나면 알린다</div>`;
+      else if(show){ fh+=`<div style="font-size:11.5px;line-height:1.75;color:var(--tx2);margin-bottom:6px"><div style="font-size:10.5px;color:var(--tx3);letter-spacing:1px">조각 협상${FM.days>=3? ` ${FM.days}일` : ''}</div>`
+        + R.map((r,i)=>`<div><b>${i+1}차</b> 구성권 <b>${r.fb!==r.lead? `${r.fb}</b>(${r.lead} 중심` : `${r.lead}</b>(`}${r.fbSeats}석): ${r.ok? `${r.with.length? Sim._josa(r.with.map(w=>w.name).join(', ')+'(과)')+' 손잡아 ' : '단독으로 '}${r.seats}석, 과반` : `과반까지 ${r.short}석 모자라 실패`}`
+          + (r.with.some(w=>w.riv)? `<div style="font-size:10.5px;color:var(--am);padding-left:12px">${r.with.filter(w=>w.riv).map(w=>`${w.name}: 두 대표는 ${w.riv}`).join('<br>')}</div>` : '')
+          + (r.out.length? `<div style="font-size:10.5px;color:var(--tx3);padding-left:12px">${r.out.slice(0,3).map(o=>`${o.name}(${o.seats}석): ${o.why}${o.riv? `, 두 대표는 ${o.riv}` : ''}`).join('<br>')}</div>` : '') + `</div>`).join('')
+        + (FM.repeat? `<div style="color:var(--am)">누구도 과반을 만들지 못해 의회를 해산하고 재선거를 치렀다</div>` : '') + `</div>`; } }
+    $('#elGov').innerHTML= fh + (FM && !FM.done? '' : govPs.length
       ? `<b style="color:${govPs[0].color}">${govPs[0].name}</b> 주도 ${govPs.length>1?'연립':'단독'} 정부 — ${govPs.map(p=>p.name).join(' · ')}, 합계 <b>${rec.govSeats}석</b> (${rec.govSeats>(rec.total||SEATS)*0.5?'과반 확보':'소수 정부'})${rec.changed?' · <b style="color:var(--am)">정권 교체</b>':''}`
-      : '정부 구성 협상 결렬';
+      : '정부 구성 협상 결렬'); }
     // 선거연합 성적
     if(s.alliances.length){
       const lines=s.alliances.map(a=>{
@@ -37529,9 +38275,10 @@ Object.assign(UI, {
     const nm=id=>{ const p=s.parties.find(q=>q.id===id); return p?p.name:(id===-2?'무소속':'?'); };
     const col=id=>{ const p=s.parties.find(q=>q.id===id); return p?p.color:'#888'; };
     const nominee=id=>{ const p=s.parties.find(q=>q.id===id); if(!p||!p.nominees)return null; return p.nominees[x.reg]; };
-    const winN=nominee(x.win), ruN=nominee(x.ruId);
+    // 38차: 선거구마다 후보 — 이긴 사람이 그 자리 의원이다
+    const winN= x.wName? {name:x.wName, incumbent:!!x.wInc, again:!!x.wAgain} : nominee(x.win), ruN= x.rName? {name:x.rName, incumbent:!!x.rInc, again:!!x.rAgain} : nominee(x.ruId);
     const candLine=(id,pct,n,tag)=>{
-      const person = n? `<b>${n.name}</b>${n.incumbent?' <span class="mut">(현역)</span>':' <span class="mut">(신인)</span>'} · `:'';
+      const person = n? `<b>${n.name}</b>${n.incumbent?' <span class="mut">(현역)</span>': n.again? ' <span class="mut">(재도전)</span>' : ' <span class="mut">(신인)</span>'} · `:'';
       return `<div style="display:flex;align-items:center;gap:8px;margin-top:6px">
         ${this.pdot(id,{tag:"div"})}
         <span>${person}${nm(id)}</span> <span style="font-family:var(--mono)">${pct.toFixed(1)}%</span>
@@ -37550,7 +38297,7 @@ Object.assign(UI, {
       allRows = `<div style="margin-top:10px;border-top:1px solid rgba(201,168,106,0.12);padding-top:8px">
         <div class="sect">전체 정당 득표${x.mag>1?` — ${x.mag}석`:''}</div>`
       + x.all.map(a=>{
-          const nn=nominee(a.id);
+          const nn= (x.mag||1)===1 && a.id===x.win? winN : (x.mag||1)===1 && a.id===x.ruId? ruN : nominee(a.id);   // 38차: 위 당선자 줄과 같은 사람
           return `<div class="frow">
             ${this.pdot(a.id,{tag:"div"})}
             <span style="min-width:92px;color:var(--tx2)">${nm(a.id)}</span>
@@ -37667,6 +38414,7 @@ Object.assign(UI, {
           ${N0.origin==='dropped'? '당이 떨어뜨린 현역이 자기 기반에서 개인 지지로 맞섰다.' : N0.origin==='regime'? '집권당 간판을 숨기고 나온 친정부 인사다.' : '정당보다 인물·후견 관계로 표를 모은 지역 유력가다.'}</div>`; })() : ''}
       ${x.mag>1?'':candLine(x.win, x.wPct, winN, '당선')}
       ${x.mag>1?'':candLine(x.ruId, x.ruPct, ruN, '')}
+      ${x.revenge? `<div style="margin-top:6px;font-size:11px;color:var(--am)"><b>설욕</b>: ${x.revenge.y}년 총선 이 선거구에서 ${x.rName}에게 ${x.revenge.margin.toFixed(1)}%p 차로 졌던 ${x.wName}, 이번엔 이겼다</div>` : ''}
       ${allRows}
       ${this._distDetailHTML(x)}
       ${candRows}
@@ -37985,6 +38733,12 @@ Object.assign(UI, {
         <label class="cChk" style="margin-top:8px"><input type="checkbox" id="cRenew" ${d.renewHalf?'checked':''}>중간선거 — 매 임기 절반만 교체</label>
         <div class="cRow" style="margin-top:8px"><span title="투표하지 않으면 과태료 (호주·벨기에). 계층별 투표율 격차를 없앤다">의무투표</span><div class="cOpts" id="cCompul">${
           [['none','없음'],['fine','과태료'],['strict','엄격']].map(([k,l])=>`<button class="cOpt${(d.compulsory||'none')===k?' on':''}" data-comp="${k}">${l}</button>`).join('')}</div></div>
+        <div class="cRow"><span title="유권자가 스스로 등록해야 하면(미국) 자동 등록보다 투표율이 낮다">유권자 등록</span><div class="cOpts" id="cVReg">${
+          [['auto','자동'],['self','스스로 등록']].map(([k,l])=>`<button class="cOpt${(d.voterReg||'auto')===k?' on':''}" data-vreg="${k}">${l}</button>`).join('')}</div></div>
+        <div class="cRow"><span title="시민이 서명을 모아 쟁점을 국민투표에 올린다. 스위스형은 국민과 지역의 이중 과반, 폐지형(이탈리아)은 투표율 50%를 넘어야 유효. 잦으면 총선 투표율이 떨어진다">국민발안</span><div class="cOpts" id="cInit">${
+          [['none','없음'],['swiss','스위스형'],['abrog','폐지형']].map(([k,l])=>`<button class="cOpt${(d.initiative||'none')===k?' on':''}" data-init="${k}">${l}</button>`).join('')}</div></div>
+        <div class="cRow"><span title="의회가 예산을 넘기지 못하면: 지난해 예산을 이어 쓴다(독일, 한국) / 지출이 끊긴다(미국 셧다운) / 정부안이 효력을 얻는다(칠레). 내각제에선 예산 부결이 곧 불신임이다">예산 불성립</span><div class="cOpts" id="cBudRev">${
+          [['prev','지난해 예산'],['shutdown','셧다운'],['exec','정부안 효력']].map(([k,l])=>`<button class="cOpt${(d.budgetRev||'prev')===k?' on':''}" data-brev="${k}">${l}</button>`).join('')}</div></div>
         <div class="cRow" style="margin-top:8px"><span title="선거구 경계를 누가 긋나. 의회 과반 정당이 그으면 반대당 지지자를 몰아넣고(packing) 나머지를 쪼개(cracking) 의석을 늘린다. 10년마다 다시 긋는다">선거구 획정</span><div class="cOpts" id="cDistr">${
           [['independent','독립위원회'],['legislature','의회 다수당'],['court','법원']].map(([k,l])=>`<button class="cOpt${(d.districter||'independent')===k?' on':''}" data-distr="${k}">${l}</button>`).join('')}</div></div>
         <div class="cRow" style="margin-top:8px"><span title="인구가 적은 지역에 의석을 더 준다. 지역 무게 = 인구^(1−값). 100%면 지역마다 같은 수(미국 상원처럼 와이오밍 = 캘리포니아)">작은 지역 우대</span><input type="range" id="cApB" min="0" max="100" step="5" value="${Math.round((+d.apportBias||0)*100)}"><span class="cVal" id="cApBV"></span></div>
@@ -38357,6 +39111,8 @@ Object.assign(UI, {
     if($('#cFund')) $('#cFund').onclick=e=>{ const b=e.target.closest('[data-fund]'); if(!b)return;
       this._draft.fundLaw=b.dataset.fund;
       $('#cFund').querySelectorAll('.cOpt').forEach(x=>x.classList.toggle('on',x===b)); };
+    for(const [id,attr,key] of [['#cVReg','vreg','voterReg'],['#cInit','init','initiative'],['#cBudRev','brev','budgetRev']]) if($(id)) $(id).onclick=e=>{ const b=e.target.closest(`[data-${attr}]`); if(!b)return;
+      this._draft[key]=b.dataset[attr]; $(id).querySelectorAll('.cOpt').forEach(x=>x.classList.toggle('on',x===b)); };   // 38차
     if($('#cCompul')) $('#cCompul').onclick=e=>{ const b=e.target.closest('[data-comp]'); if(!b)return;
       this._draft.compulsory=b.dataset.comp;
       $('#cCompul').querySelectorAll('.cOpt').forEach(x=>x.classList.toggle('on',x===b)); };
@@ -40469,6 +41225,9 @@ Object.assign(UI, {
     const T=rec.total||s.totalSeats||300, need=Math.floor(T*(s.con.majority||0.5))+1;
     const top=rec.results.slice().sort((a,b)=>b.seats-a.seats)[0], ptop=prev.results.slice().sort((a,b)=>b.seats-a.seats)[0];
     if(top.id!==ptop.id) return {big:true, why:`제1당 교체 — ${top.name}`};
+    // 38차: 제1당은 그대로인데 정부를 이끄는 당이 바뀐 선거(세 번 연속 1등 하고 정권을 잃는 장면)
+    if(rec.gov && prev.gov && rec.gov[0]!=null && rec.gov[0]!==prev.gov[0] && s.govForm!=='PRES'){ const g=s.parties.find(p=>p.id===rec.gov[0]); return {big:true, why:`정권 교체: ${g? g.name : '새'} 주도 정부, 제1당 ${top.name} ${top.seats}석`}; }
+    if(rec.formation && !rec.formation.done) return {big:true, why:`과반 없음, 조각 협상 시작`};
     if((top.seats>=need)!==(ptop.seats>=need)) return {big:true, why: top.seats>=need? `${top.name} 과반 획득` : `${top.name} 과반 상실`};
     const fresh=rec.results.slice().sort((a,b)=>b.seats-a.seats).slice(0,3).find(r=>{ const p=s.parties.find(q=>q.id===r.id); return p && p.founded>prev.y; });
     if(fresh) return {big:true, why:`신생 ${fresh.name} 약진`};
