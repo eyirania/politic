@@ -4158,6 +4158,9 @@ const WORLD_RIVALS=new Set(['KOR-PRK','IND-PAK','CHN-IND','CHN-TWN','CHN-JPN','C
   'IRN-ISR','ISR-SYR','ISR-LBN','IRN-SAU','IRN-USA','PRK-USA','JPN-PRK','GUY-VEN','COL-VEN','ERI-ETH','SDN-SSD','DZA-MAR','AFG-PAK','KHM-THA','EGY-ETH','RUS-POL','LTU-RUS','EST-RUS','LVA-RUS','RUS-FIN',
   'SRB-XKX','RWA-COD','IRQ-KWT','ISR-PSE','BOL-CHL']);
 function worldRival(a,b){ return WORLD_RIVALS.has(a<b? a+'-'+b : b+'-'+a); }
+// 44차: 양자 방위 조약 — 블록보다 단단한 동맹(한미 상호방위조약 1953, 미일 안보조약, 미필 상호방위조약, 앤저스, 북중 우호조약 1961, 북러 포괄적 전략 동반자 조약 2024 …)
+const WORLD_TREATIES=new Set(['KOR-USA','JPN-USA','PHL-USA','AUS-USA','NZL-USA','CHN-PRK','PRK-RUS','ARM-RUS','BLR-RUS','ISR-USA','CHN-PAK']);
+function worldTreaty(a,b){ return WORLD_TREATIES.has(a<b? a+'-'+b : b+'-'+a); }
 // 두 나라의 구조적 관계(−1 ~ +1) — 블록·적대·체제
 function worldRel0(a, b, demA, demB, y){
   let r=0.1 + (demA&&demB? 0.15 : (demA!==demB)? -0.15 : 0.05);
@@ -4166,6 +4169,7 @@ function worldRel0(a, b, demA, demB, y){
   if(A.some(k=>B.includes(k))) r+= A.includes('eu')&&B.includes('eu')? 0.55 : 0.45;
   for(const [p,q] of WORLD_BLOC_RIVAL) if((A.includes(p)&&B.includes(q))||(A.includes(q)&&B.includes(p))) r-=0.3;
   if(worldRival(a,b)) r-=0.95;
+  if(worldTreaty(a,b)) r+=0.2;   // 44차: 방위 조약
   return Math.max(-1, Math.min(1, r));
 }
 const _wLL={}, _wBB={};
@@ -19109,7 +19113,7 @@ class Sim {
       this.foreign.push(f); added.push(f.name); }
     // 더 닿지 않는 나라 — 실지가 있거나, 싸우는 중이거나, 동맹이면 남긴다
     this.foreign=this.foreign.filter(f=>{ if(!f.real || f.puppet || near.has(f.base)) return true;
-      const keep=(f.claim||0)>0.02 || f.exiled || (this.war && this.war.base===f.base) || (this.fwars||[]).some(w=>w.a===f.base||w.b===f.base) || f.ally;
+      const keep=(f.claim||0)>0.02 || f.far || f.exiled || (this.war && this.war.base===f.base) || (this.fwars||[]).some(w=>w.a===f.base||w.b===f.base) || f.ally;
       if(!keep) dropped.push(f.name); return keep; });
     if(added.length) this.pushNews(2,'norm',`<b>새 이웃</b>. 국경이 바뀌어 이제 ${Sim._josa(added.slice(0,4).join(', ')+(added.length>4? ' 외' : '')+'(과)')} 맞닿는다`);
     if(dropped.length) this.pushNews(1,'norm',`${dropped.slice(0,3).join(', ')}, 더는 국경을 맞대지 않는다`);
@@ -19180,7 +19184,7 @@ class Sim {
     for(const g of (this.foreign||[])){ if(g===f || g.puppet || g.exiled) continue;
       const rf=this._frel(f,g);
       if(rf>0.45 && !g.ally && g.rel<0.3 && this._fR()<clamp(0.25*T,0,0.8)*Math.exp(-(g.weary||0))){ W.enemies.push(g.name); g.rel=clamp(g.rel-0.4,-1,1); }
-      else if(g.ally && rf<0.2 && this._fR()<clamp(0.3*T,0,0.8)*Math.exp(-(g.weary||0))){ W.friends.push(g.name); g.rel=clamp(g.rel+0.1,-1,1); } }
+      else if(g.ally && rf<0.2 && this._fR()<this._allyJoinP(g,rf,T)*Math.exp(-(g.weary||0))){ W.friends.push(g.name); g.rel=clamp(g.rel+0.1,-1,1); } }   // 44차: 방어 전쟁이면 조약 발동
     for(const p of (this.foreign||[]).filter(x=>x.puppet)) W.friends.push(p.name);   // 괴뢰국은 따라 나온다
     if(W.enemies.length) this.pushNews(3,'sev2',`<b>참전</b>. ${W.enemies.join(', ')}, ${f.name} 편에 섰다`);
     if(W.friends.filter(n=>!/괴뢰국$/.test(n)).length) this.pushNews(3,'pos',`<b>동맹 참전</b>. ${W.friends.filter(n=>!/괴뢰국$/.test(n)).join(', ')}, 우리 편에 섰다`);
@@ -19692,6 +19696,58 @@ class Sim {
   }
   // 종파 정당 — 그 지역의 종파 몫이 표를 끈다(10-elections.js 유권자 효용)
   _relU(p, i){ const r=this.region[i]; return 0.9*p.rel*((this.relShare[r]||0)*2-1)*(0.45+this.tribalism[i]*0.8); }
+  // ════════ 44차: 먼 강대국과 외교 직접 조종 ════════
+  // ① 먼 강대국: 이웃만 있으면 한국 판에 미국이 없어 한미 동맹이 참전할 길이 없었다. 상임이사국 가운데 우리와 동맹 블록(관계 기준점 0.5 넘게)이거나
+  //    적대 쌍·적대 블록(−0.45 밑)인 나라를 두 곳까지 '먼 나라'로 넣는다(땅이 안 닿아 먼저 칠 확률은 4분의 1, 동맹 참전과 원조가 주된 몫)
+  // ② 동맹 참전: 상대가 먼저 쳤으면 방위 조약이 발동한다(동맹 대부분 참전). 우리가 먼저 쳤으면 공격 전쟁이라 동맹도 망설인다
+  // ③ 직접 조종: 관계, 동맹, 우리 전쟁의 편, 즉시 강화, 이웃끼리 전쟁을 손으로 정한다(뉴스에 '직접 조종'으로 남는다)
+  static GREAT_POWERS=['USA','CHN','RUS','GBR','FRA'];   // 상임이사국 — 멀리까지 군대를 보내는 나라
+  _addFarPowers(home, ourDem, usG){
+    const y=this.calYear? this.calYear() : 2026; if(y<1945 || typeof WORLD_ADM==='undefined') return;   // 블록과 적대 쌍은 2차 대전 뒤의 것
+    const have=new Set((this.foreign||[]).map(f=>f.base)), C=[];
+    for(const b of Sim.GREAT_POWERS){ if(b===home || have.has(b)) continue;
+      const dem=!WORLD_AUTH.has(b) && !WORLD_JUNTA.has(b), r=worldRel0(home, b, ourDem, dem, y);
+      if(r<0.5 && r>-0.45) continue;
+      const tr=worldTreaty(home,b)? 2 : 1;   // 방위 조약 상대가 먼저
+      let g=0, p=0, nm=null; for(const k in WORLD_ADM){ if(k.replace(/_\d+$/,'')!==b) continue; nm=nm||String(WORLD_ADM[k].n).split(' — ')[0]; for(const q of WORLD_ADM[k].r){ p+=q[1]||0; g+=(q[1]||0)*(q[3]||1); } }
+      if(nm) C.push({o:{base:b, name:nm, land:false, gdp:g, pop:p, front:[]}, s:tr*Math.abs(r)*Math.sqrt(g)}); }
+    C.sort((a,b)=>b.s-a.s);
+    for(const c of C.slice(0,2)){ const f=this._mkForeign(c.o, home, ourDem, usG); f.far=true; this.foreign.push(f); }
+  }
+  // 동맹 참전 확률 — 방어 전쟁이면 조약이 발동한다
+  _allyJoinP(g, rf, T){ const W=this.war;
+    return W && W.ours? clamp(0.08*T+0.4*Math.max(0,-rf-0.5),0,0.45) : clamp(0.6+0.25*T+0.15*Math.max(0,-rf),0,0.95); }
+
+  // ── 직접 조종 ──
+  _dipF(fi){ return (this.foreign||[])[fi]; }
+  dipSetRel(fi, v){ const f=this._dipF(fi); if(!f) return; f.rel=clamp(v,-1,1); f.rel0=f.rel; if(f.allyLock==null) f.ally=f.rel>0.65; }
+  dipSetAlly(fi, on){ const f=this._dipF(fi); if(!f) return;
+    f.allyLock= on? 1 : -1; f.ally=!!on;
+    if(on){ f.rel=Math.max(f.rel,0.7); f.rel0=Math.max(f.rel0??0,0.7); } else { f.rel=Math.min(f.rel,0.5); f.rel0=Math.min(f.rel0??0,0.5); }
+    this.pushNews(3, on? 'pos' : 'norm', Sim._josa(`<b>${on? '동맹 조약' : '동맹 파기'}</b>. ${f.name}(과) ${on? '동맹을 맺었다' : '동맹을 깼다'} (직접 조종)`));
+    this.chron(Sim._josa(`${f.name}(과) ${on? '동맹' : '동맹 파기'}`)); }
+  dipClearAlly(fi){ const f=this._dipF(fi); if(f){ f.allyLock=null; f.ally=f.rel>0.65; } }
+  // 우리 전쟁에서 그 나라의 편 — 'us' 우리 편, 'them' 적 편, 'none' 중립
+  dipWarSide(fi, side){ const W=this.war, f=this._dipF(fi); if(!W || !f || f.base===W.base || f.name===W.name) return;
+    W.friends=(W.friends||[]).filter(n=>n!==f.name); W.enemies=(W.enemies||[]).filter(n=>n!==f.name);
+    if(side==='us'){ W.friends.push(f.name); f.rel=clamp(Math.max(f.rel,0.3),-1,1); }
+    else if(side==='them'){ W.enemies.push(f.name); f.rel=clamp(Math.min(f.rel,-0.5),-1,1); }
+    this.pushNews(3,'norm', side==='none'? `<b>${f.name}</b>, 전쟁에서 빠졌다 (직접 조종)` : Sim._josa(`<b>${f.name}</b>, ${side==='us'? '우리 편으로' : W.name+'(의) 편으로'} 참전했다 (직접 조종)`)); }
+  // 지금 국경 그대로 휴전
+  dipPeace(){ const W=this.war; if(!W) return;
+    const f=this.foreign.find(x=>x.base===W.base) || this.foreign.find(x=>x.name===W.name);
+    if(W.real && f) this._endWarReal('draw', f, 0, 0);
+    else { this.pushNews(4,'norm',`<b>휴전</b>. ${Sim._josa(W.name+'(과)')} 전쟁을 멈췄다`); this.chron(`${W.name} 휴전`); if(this._warEnd41) this._warEnd41(W.name,'draw'); this.war=null; }
+    this.pushNews(1,'norm','휴전은 직접 조종으로 맺었다'); }
+  // 이웃끼리 전쟁 — a가 b를 친다
+  dipNbrWar(ai, bi){ const A=this._dipF(ai), B=this._dipF(bi); if(!A || !B || A===B) return false;
+    if(!this.fwars) this.fwars=[]; const ka=A.base||A.name, kb=B.base||B.name;
+    if(this.fwars.some(w=>[w.a,w.b].includes(ka) || [w.a,w.b].includes(kb))) return false;
+    this.fwars.push({a:ka, b:kb, an:A.name, bn:B.name, start:this.tick, moves:[]}); A.aggr=(A.aggr||0)+1;
+    if(this._frelAdd) this._frelAdd(A,B,-0.5); if(this._warStart41) this._warStart41(`${A.name}–${B.name}`,'nbr');
+    this.pushNews(4,'sev2',`<b>${A.name}, ${B.name} 침공</b> (직접 조종)`); this.chron(`이웃 전쟁: ${A.name}의 ${B.name} 침공`); return true; }
+  dipNbrPeace(k){ const w=(this.fwars||[])[k]; if(!w) return;
+    this.fwars.splice(k,1); this.pushNews(3,'norm',Sim._josa(`<b>${w.an}(과) ${w.bn} 휴전</b> (직접 조종)`)); this.chron(Sim._josa(`이웃 전쟁 휴전: ${w.an}(과) ${w.bn}`)); if(this._warEnd41) this._warEnd41(`${w.an}–${w.bn}`,'draw'); }
   // ════════ 법안 단위 반응성 — 길렌스(2012) 방식(33차) ════════
   // 길렌스는 정책 변화 제안 1,779건마다 소득 계층별 찬성 비율을 구하고, 그 제안이 실제로 채택됐는지를 겹쳐 봤다.
   // 해마다 정책 위치를 재는 policyResponsiveness(정책 4축)와 달리 여기선 의회에 오른 법안 하나하나가 표본이다.
@@ -30390,7 +30446,7 @@ class Sim {
       // 상대국 체제 변동
       // 41차: 체제 물결 — 이웃의 체제와 세계의 물결을 따라 바뀐다(10-war41.js). 예전엔 0.12% 확률로 셋 중 아무 체제로
       if(this._regimeFlip){ const old=this._regimeFlip(f); if(old){ f.rel=clamp(f.rel+this._fG(0,0.25),-1,1); if(f.regime!=='DEM') refugee+=0.4; } }
-      f.ally = f.rel>0.65;
+      f.ally = f.allyLock? f.allyLock>0 : f.rel>0.65;   // 44차: 직접 조종으로 묶은 동맹
       if(f.rel<-0.45) threat += (-f.rel)*f.power;
       if(f.rel<-0.2) tradeLoss += f.trade*(-f.rel);
       if(f.regime==='MIL' && f.rel<0) refugee+=0.15;
@@ -30459,7 +30515,7 @@ class Sim {
         const peace=(ourDem && f.regime==='DEM')? 0.15 : 1;
         // 39차: 세계 긴장, 핵 억지, 전쟁 피로(그쪽과 우리 따로) — 10-warera.js
         const M=this._warMul? this._warMul(f) : {they:1, we:1};
-        if(this._fR() < 0.002*H*(they*M.they+we*M.we)*peace){ this._startWar(f); break; } }   // 38차: 분기 확률 0.002 — 실제로 분기마다 돌게 되면서 예전(사실상 반년 0.004)과 같은 빈도로 맞췄다
+        if(this._fR() < 0.002*H*(they*M.they+we*M.we)*peace*(f.far? 0.25 : 1)){   /* 44차: 먼 강대국은 땅이 안 닿는다 */ this._startWar(f); break; } }   // 38차: 분기 확률 0.002 — 실제로 분기마다 돌게 되면서 예전(사실상 반년 0.004)과 같은 빈도로 맞췄다
     }
     if(this.war) this._stepWar();
     if(this._stepMilZones) this._stepMilZones();
@@ -30578,6 +30634,8 @@ class Sim {
     this._homeBase=home; this._home0=NA.map(a=>a.key+'@'+a.i);   // 40차: 처음 국토(세계 지도의 병합 표시에서 '처음부터 우리 것'은 빼고 센다)
     // 처음 관계 = 구조적 관계(동맹 블록·적대 쌍·체제 — 07-custom.js worldRel0) + 작은 잡음. 관계는 이 값으로 천천히 돌아온다(rel0). 만드는 법은 10-warera.js _mkForeign
     this.foreign=NB.map(o=>this._mkForeign(o, home, ourDem, us.g));
+    this._addFarPowers(home, ourDem, us.g);   // 44차: 먼 강대국(동맹과 적대) — 10-dipctl.js
+    for(const f of this.foreign) f.ally=f.rel>0.65;   // 44차: 처음부터 동맹(예전엔 첫 분기가 지나야 동맹이 돼, 시작하자마자 난 전쟁엔 동맹이 없었다)
     this._eraRename();   // 42차: 옛 시점 판은 이웃을 그 해 이름으로(1932년 체코 → 체코슬로바키아)
     this._natPop=us.p;
     this._foreignClaims(true);
@@ -33233,16 +33291,27 @@ Object.assign(UI, {
         ${f.sanction?'<span style="font-size:9px;color:var(--rd)">제재</span>':''}
         ${f.exiled?'<span style="font-size:9px;color:var(--am)" title="나라 땅이 남지 않았다. 싸우지 못하고 실지 회복만 노린다">망명정부</span>':''}
         ${(f.weary||0)>0.3?`<span class="mut10" title="전쟁 피로 — 개전 의지가 꺾여 있다">피로 ${f.weary.toFixed(1)}</span>`:''}
-        ${f.real? `<span class="mut10" title="국력 = 그 나라 종합국력 ÷ 우리 (인구, 경제, 군사비를 1:1:1로). ${f.land? '땅으로 맞닿음' : '바다 건너'}">${f.land? '⛰' : '🌊'} ${f.power.toFixed(2)}</span>` : ''}
+        ${f.real? `<span class="mut10" title="국력 = 그 나라 종합국력 ÷ 우리 (인구, 경제, 군사비를 1:1:1로). ${f.far? '먼 강대국(동맹이거나 적대)' : f.land? '땅으로 맞닿음' : '바다 건너'}">${f.far? '🌐' : f.land? '⛰' : '🌊'} ${f.power.toFixed(2)}</span>` : ''}
+        ${s.war && (s.war.friends||[]).includes(f.name)? '<span style="font-size:9px;color:#8fb36e">우리 편 참전</span>' : s.war && (s.war.enemies||[]).includes(f.name)? '<span style="font-size:9px;color:#d0604f">적 편 참전</span>' : ''}
         ${f.real && !s.war && !s.pendingPeace && !f.puppet && !f.exiled && !(s.vassal && s.vassal.base===f.base)? `<button class="cOpt" data-fwar="${F.indexOf(f)}" style="padding:1px 6px;font-size:10px" title="선전포고 — 민주국가들과 관계가 나빠진다">⚔</button>` : ''}
-      </div>`;}).join('');
+      </div>${this._dipCtl? this._dipRow(f, F.indexOf(f)) : ''}`;}).join('');
+    html+=`<div style="margin-top:6px"><button class="cOpt${this._dipCtl? ' on' : ''}" data-dipctl="1" style="padding:2px 9px;font-size:10.5px" title="관계, 동맹, 우리 전쟁의 편, 휴전, 이웃끼리 전쟁을 직접 정한다">🎛 외교 직접 조종</button></div>`;
+    if(this._dipCtl) html+=this._dipWarHtml(F);
     if(this._warAsk!=null && F[this._warAsk] && !s.war) html+=`<div style="margin:6px 0;padding:6px 9px;border-radius:8px;border:1px solid rgba(208,96,79,0.45);font-size:11px">정말 <b>${F[this._warAsk].name}</b>에 선전포고할까? <button class="cOpt" data-fwarok="${this._warAsk}" style="padding:1px 8px">⚔ 선전포고</button> <button class="cOpt" data-fwarno="1" style="padding:1px 8px">취소</button></div>`;
-    if(F.some(f=>f.real)) html+=`<div class="mut10" style="margin-top:4px">실제 이웃. 지금 국토에 땅으로 맞닿거나(⛰) 바다 건너 200km 안(🌊)인 나라. 숫자는 우리 대비 국력</div>`;
+    if(F.some(f=>f.real)) html+=`<div class="mut10" style="margin-top:4px">실제 이웃. 지금 국토에 땅으로 맞닿거나(⛰) 바다 건너 200km 안(🌊)인 나라, 그리고 동맹이거나 적대인 먼 강대국(🌐). 숫자는 우리 대비 국력</div>`;
     const thr=s._threat||0;
     if(thr>0.2) html+=`<div style="margin-top:7px;font-size:10.5px;color:var(--am)">⚠ 안보 위협 ${(thr*100).toFixed(0)} — 결집 효과로 여당 지지 상승 중</div>`;
     host.innerHTML=html;
-    host.onclick=e=>{ const b=e.target.closest('[data-fwar],[data-fwarok],[data-fwarno],[data-occ],[data-mz],[data-peace]'); if(!b) return;
-      if(b.dataset.peace){ s.resolvePeace(b.dataset.peace); this._newsDirty=true; }
+    host.onchange=e=>{ const t=e.target; if(t.id==='dipA') this._dipA=+t.value; if(t.id==='dipB') this._dipB=+t.value; };
+    host.onclick=e=>{ const b=e.target.closest('[data-fwar],[data-fwarok],[data-fwarno],[data-occ],[data-mz],[data-peace],[data-dipctl],[data-drel],[data-dally],[data-dside],[data-dpeace],[data-dnwar],[data-dnpeace]'); if(!b) return;
+      if(b.dataset.dipctl){ this._dipCtl=!this._dipCtl; }
+      else if(b.dataset.drel){ const [i,d]=b.dataset.drel.split(':'), f=s.foreign[+i]; if(f) s.dipSetRel(+i, f.rel+(+d)); }
+      else if(b.dataset.dally){ const [i,v]=b.dataset.dally.split(':'); if(v==='auto') s.dipClearAlly(+i); else s.dipSetAlly(+i, v==='1'); this._newsDirty=true; }
+      else if(b.dataset.dside){ const [i,v]=b.dataset.dside.split(':'); s.dipWarSide(+i, v); this._newsDirty=true; }
+      else if(b.dataset.dpeace){ s.dipPeace(); this._newsDirty=true; }
+      else if(b.dataset.dnwar){ if(this._dipA!=null && this._dipB!=null) s.dipNbrWar(this._dipA, this._dipB); this._newsDirty=true; }
+      else if(b.dataset.dnpeace!=null){ s.dipNbrPeace(+b.dataset.dnpeace); this._newsDirty=true; }
+      else if(b.dataset.peace){ s.resolvePeace(b.dataset.peace); this._newsDirty=true; }
       else if(b.dataset.fwar!=null){ this._warAsk=+b.dataset.fwar; }
       else if(b.dataset.fwarno){ this._warAsk=null; }
       else if(b.dataset.fwarok!=null){ s.declareWar(+b.dataset.fwarok); this._warAsk=null; this._newsDirty=true; }
@@ -33250,6 +33319,21 @@ Object.assign(UI, {
       else if(b.dataset.mz){ const [zi,ch]=b.dataset.mz.split(':'); s.milZoneAction(+zi, ch, {group:'one', w:0.5}); this._newsDirty=true; }
       this._reshapeCheck(); this.renderForeign(); };
   },
+  // 44차: 외교 직접 조종 — 나라마다 관계, 동맹, 우리 전쟁의 편
+  _dipRow(f, i){ const s=this.sim, W=s.war, B=(on,attr,txt,tt)=>`<button class="cOpt${on? ' on' : ''}" ${attr} style="padding:0 6px;font-size:9.5px"${tt? ` title="${tt}"` : ''}>${txt}</button>`;
+    const side= W && (W.friends||[]).includes(f.name)? 'us' : W && (W.enemies||[]).includes(f.name)? 'them' : 'none', isFoe= W && (W.base===f.base || W.name===f.name);
+    return `<div style="display:flex;flex-wrap:wrap;align-items:center;gap:4px;margin:0 0 5px 60px;font-size:9.5px">
+      <span class="mut10">관계</span>${B(false,`data-drel="${i}:-0.25"`,'−')}${B(false,`data-drel="${i}:0.25"`,'+')}
+      <span class="mut10" style="margin-left:6px">동맹</span>${B(f.allyLock>0,`data-dally="${i}:1"`,'맺기')}${B(f.allyLock<0,`data-dally="${i}:0"`,'깨기')}${B(f.allyLock==null,`data-dally="${i}:auto"`,'자동','관계가 0.65를 넘으면 동맹')}
+      ${W && !isFoe? `<span class="mut10" style="margin-left:6px">전쟁</span>${B(side==='us',`data-dside="${i}:us"`,'우리 편')}${B(side==='none',`data-dside="${i}:none"`,'중립')}${B(side==='them',`data-dside="${i}:them"`,'적 편')}` : ''}</div>`; },
+  _dipWarHtml(F){ const s=this.sim, W=s.war, FW=s.fwars||[];
+    const opt=v=>F.map((f,i)=>`<option value="${i}"${v===i? ' selected' : ''}>${f.name}</option>`).join('');
+    if(this._dipA==null || !F[this._dipA]) this._dipA=0; if(this._dipB==null || !F[this._dipB]) this._dipB=Math.min(1,F.length-1);
+    return `<div style="margin-top:6px;padding:6px 9px;border-radius:8px;border:1px dashed rgba(176,159,124,0.4);font-size:10.5px;line-height:1.9">
+      ${W? `우리 전쟁(${W.name}) <button class="cOpt" data-dpeace="1" style="padding:0 8px;font-size:10px" title="지금 국경 그대로 휴전한다. 점령지와 잃은 땅은 돌아간다">휴전</button><br>` : ''}
+      ${FW.map((w,k)=>`⚔ ${Sim._josa(w.an+'(과)')} ${w.bn} <button class="cOpt" data-dnpeace="${k}" style="padding:0 8px;font-size:10px">휴전</button>`).join('<br>')}${FW.length? '<br>' : ''}
+      이웃끼리 전쟁: 공격 <select id="dipA" style="font-size:10.5px">${opt(this._dipA)}</select> 대상 <select id="dipB" style="font-size:10.5px">${opt(this._dipB)}</select> <button class="cOpt" data-dnwar="1" style="padding:0 8px;font-size:10px">침공</button>
+      <div class="mut10">땅이 맞닿은 이웃끼리면 국경이 바뀐다. 한 나라는 한 전쟁만</div></div>`; },
   // 편입으로 국토가 바뀌었으면 지도를 다시 그린다
   _reshapeCheck(){ const s=this.sim; if(!s || !s._mapDirty) return; s._mapDirty=false;
     if(this._world && s._customSpec) this._world=Object.assign({}, this._world, {custom:JSON.parse(JSON.stringify(s._customSpec))});
