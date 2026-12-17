@@ -30522,7 +30522,7 @@ class Sim {
     // 점령지 처리를 반년 안에 고르지 않으면 정부가 정한다 — 민족주의가 강하면 편입·군정, 아니면 반환(권위주의 상대면 괴뢰국)
     if(this.pendingOcc && this.tick-this.pendingOcc.at>=6){ const L=this.leadParty, nat=L? L.cent[3]||0 : 0, f=this.foreign.find(x=>x.base===this.pendingOcc.base);
       const ch= nat>0.6? 'annexW' : nat>0.2? 'mil' : (f && f.regime!=='DEM')? 'puppet' : 'return';
-      this.pushNews(3,'norm',`<b>점령지 처리</b>. ${L? L.name : '정부'}가 정했다`); this.resolveOccupation(ch, {w:0.5, group:'one'}); }
+      this.pushNews(3,'norm',`<b>점령지 처리</b>. ${L? L.name : '정부'}가 정했다`); this.resolveOccupationMulti({}, {def:ch, w:0.5, group:'one'}); }
   }
   _startWar(f, ours){
     if(ours) this.aggr=(this.aggr||0)+1; else f.aggr=(f.aggr||0)+1;   // 41차: 팽창 기록(위협 균형)
@@ -30781,9 +30781,9 @@ class Sim {
     const yrs=(this.tick-W.start)/12, occN=W.occ.length;
     let end=null;
     if(yrs>=0.75){
-      if((capT!=null && occ.has(keyOfU[capT])) || occSh>=0.5) end='win';
+      if((capT!=null && occ.has(keyOfU[capT])) || occSh>=0.5){ end='win'; W.surr=true; }   /* 45차: 수도가 떨어지거나 인구 절반을 잃으면 항복 — 남은 땅도 넘어온다 */
       else if(capU!=null || lostSh>=0.4+0.15*Math.min(2,W.resisted||0)) end='lose';   /* 41차: 강화를 거부하고 버틴 만큼 문턱이 높다 */
-      else if(this._fR() < 0.03+0.04*yrs + (gU.length+gT.length===0? 0.06 : 0)) end= occSh>lostSh+0.05? 'win' : lostSh>occSh+0.05? 'lose' : 'draw';
+      else if(!W.total && this._fR() < 0.03+0.04*yrs + (gU.length+gT.length===0? 0.06 : 0)) end= occSh>lostSh+0.05? 'win' : lostSh>occSh+0.05? 'lose' : 'draw';   /* 45차: 끝까지 싸우는 전쟁(W.total)은 중간 휴전이 없다 */
     }
     if(end) this._endWarReal(end, f, occSh, lostSh);
   }
@@ -30795,7 +30795,10 @@ class Sim {
       this.pushNews(4,'pos',`<b>전쟁 승리</b>. ${Sim._josa(W.name+(occSh>=0.5? '(이) 항복했다' : '(과) 유리한 강화'))}, 점령지 ${W.occ.length}곳(상대 인구의 ${(occSh*100).toFixed(0)}%)`);
       this.chron(`${W.name} 전쟁 승리 (점령 ${W.occ.length}곳)`);
       S.stability=clamp(S.stability+12,0,100); this._rally=clamp((this._rally||0)+0.4,-0.6,0.8);
-      if(W.occ.length) this.pendingOcc={base:W.base, name:W.name, atoms:W.occ.slice(), at:this.tick, share:occSh};
+      // 45차: 항복이면 아직 점령하지 못한 땅(멀리 떨어진 섬, 전선 밖)까지 모두 넘어온다
+      if(W.surr){ const own=this._ownSet(), have=new Set(W.occ), rest=this._atomsOfBase(W.base, own).filter(k=>!have.has(k));
+        if(rest.length){ W.occ=W.occ.concat(rest); this.pushNews(4,'pos',`<b>${W.name} 항복</b>. 아직 점령하지 못한 ${rest.length}곳도 넘겨받는다`); } occSh=1; }
+      if(W.occ.length) this.pendingOcc={base:W.base, name:W.name, atoms:W.occ.slice(), at:this.tick, share:occSh, surr:!!W.surr};
     } else if(end==='lose' && this._offerPeace){
       // 41차: 강화 조약은 고른다 — 휴전하고 이긴 쪽의 요구를 내민다(10-war41.js resolvePeace)
       this._offerPeace(W, f, lostSh);
@@ -30838,6 +30841,28 @@ class Sim {
     const w= choice==='annex0'? 0 : choice==='annexW'? clamp(o.w??0.5,0.05,0.95) : 1;
     return this.annexAtoms(P.atoms, {w, group:o.group||'one', name:P.name, base:P.base});
   }
+  // 45차: 점령지를 주(상위 구역)마다 다르게 — plan = {주 열쇠: 선택}. 반환, 군관구, 괴뢰국, 편입(완전, 차등, 참정권 없이) 순으로 나눠 처리한다
+  occGroups(){ const P=this.pendingOcc; if(!P) return [];
+    const G=new Map();
+    for(const k of P.atoms){ const q=k.lastIndexOf('@'), key=k.slice(0,q), i=+k.slice(q+1); let gk=k;
+      if(key.startsWith('w2:')){ const T=_cuTable(key), pr=T && T.par && T.par[i]; if(pr) gk='w:'+pr[0]+'@'+pr[1]; }
+      let g=G.get(gk); if(!g){ const q2=gk.lastIndexOf('@'), X=cuGet(gk.slice(0,q2)), row=X && X.D[+gk.slice(q2+1)]; g={k:gk, name:(row && row[0])||gk, atoms:[], pop:0}; G.set(gk,g); }
+      const X=cuGet(key), row=X && X.D[i]; g.atoms.push(k); g.pop+=(row && row[1])||0; }
+    return [...G.values()].sort((a,b)=>b.pop-a.pop); }
+  resolveOccupationMulti(plan, o){
+    const P=this.pendingOcc; if(!P) return false; o=o||{};
+    const by=new Map(); for(const g of this.occGroups()){ const c=plan[g.k]||o.def||'annex'; if(!by.has(c)) by.set(c,[]); by.get(c).push(...g.atoms); }
+    const tot=P.atoms.length||1, f=this.foreign.find(x=>x.base===P.base);
+    for(const c of ['return','mil','puppet','annex','annexW','annex0']){ const A=by.get(c); if(!A || !A.length) continue;
+      this.pendingOcc={base:P.base, name:P.name, atoms:A, at:P.at, share:(P.share||0)*A.length/tot}; this.resolveOccupation(c, o); }
+    this.pendingOcc=null;
+    if(by.size>1) this.chron(`${P.name} 점령지 나눠 처리(${[...by.keys()].map(c=>Sim.OCC_LABEL[c]).join(', ')})`);
+    // 나라 땅이 하나도 안 남았으면 망명정부(41차 봉기로 돌아올 수 있다)
+    if(f && !by.has('return') && !this._atomsOfBase(f.base).length && !f.exiled){ f.exiled=true; this.pushNews(4,'sev2',`<b>${f.name} 망명정부</b>. 나라 땅이 하나도 남지 않았다`); }
+    return true; }
+  static OCC_LABEL={return:'반환', mil:'군관구', puppet:'괴뢰국', annex:'완전 편입', annexW:'차등 편입', annex0:'참정권 없이 편입'};
+  // 45차: 끝까지 싸운다 — 중간 휴전 없이 항복이나 패배까지
+  setWarTotal(on){ if(!this.war) return; this.war.total=!!on; const n=Sim._josa(this.war.name+'(과)'); this.pushNews(2,'norm', on? `<b>${n}의 전쟁</b>, 항복을 받을 때까지 휴전하지 않는다` : `<b>${n}의 전쟁</b>, 다시 휴전을 받아들일 수 있다`); }
   // 군관구 → 나중에 편입·반환
   milZoneAction(zi, choice, o){ const Z=this.milZones && this.milZones[zi]; if(!Z) return false; this.milZones.splice(zi,1);
     this.pendingOcc={base:Z.base, name:Z.name, atoms:Z.atoms, at:this.tick, share:0}; return this.resolveOccupation(choice, o); }
@@ -33253,7 +33278,8 @@ Object.assign(UI, {
         <button class="cOpt" data-peace="accept" style="padding:2px 9px;font-size:11px;margin-top:4px">수락</button>
         <button class="cOpt" data-peace="resist" style="padding:2px 9px;font-size:11px;margin-top:4px">버틴다</button></div>`; }
     if(s.war) html+=`<div style="padding:7px 10px;border-radius:8px;background:rgba(208,96,79,0.14);border:1px solid rgba(208,96,79,0.4);font-size:11.5px;color:#d98a7c;margin-bottom:8px">
-      ⚔ <b>${Sim._josa(s.war.name+'(과)')} 전쟁 중</b> (${Math.round((s.tick-s.war.start)/12)}년째)${s.war.real? `, 점령 ${s.war.occ.length}곳, 빼앗김 ${s.war.lost.length}곳` : ''}${(s.war.enemies||[]).length? `<br>상대 편 참전: ${s.war.enemies.join(', ')}` : ''}${(s.war.friends||[]).length? `<br>우리 편 참전: ${s.war.friends.join(', ')}` : ''}</div>`
+      ⚔ <b>${Sim._josa(s.war.name+'(과)')} 전쟁 중</b> (${Math.round((s.tick-s.war.start)/12)}년째)${s.war.real? `, 점령 ${s.war.occ.length}곳, 빼앗김 ${s.war.lost.length}곳` : ''}${(s.war.enemies||[]).length? `<br>상대 편 참전: ${s.war.enemies.join(', ')}` : ''}${(s.war.friends||[]).length? `<br>우리 편 참전: ${s.war.friends.join(', ')}` : ''}
+      ${s.war.real? `<div style="margin-top:4px"><button class="cOpt${s.war.total? ' on' : ''}" data-wtotal="${s.war.total? 0 : 1}" style="padding:1px 8px;font-size:10.5px" title="켜면 중간 휴전이 없다. 수도를 잡거나 상대 인구 절반을 점령하면 항복을 받아 남은 땅까지 넘겨받는다. 우리가 지는 쪽이면 패전까지 간다">🎯 항복까지 싸운다${s.war.total? ' (켜짐)' : ''}</button></div>` : ''}</div>`
       + (s.war.real? this._warMapHtml() : '');
     // 40차: 평시 주변국 지도는 이웃 탭 위의 세계 지도가 대신한다
     html+=this._occHtml();
@@ -33297,13 +33323,15 @@ Object.assign(UI, {
       </div>${this._dipCtl? this._dipRow(f, F.indexOf(f)) : ''}`;}).join('');
     html+=`<div style="margin-top:6px"><button class="cOpt${this._dipCtl? ' on' : ''}" data-dipctl="1" style="padding:2px 9px;font-size:10.5px" title="관계, 동맹, 우리 전쟁의 편, 휴전, 이웃끼리 전쟁을 직접 정한다">🎛 외교 직접 조종</button></div>`;
     if(this._dipCtl) html+=this._dipWarHtml(F);
-    if(this._warAsk!=null && F[this._warAsk] && !s.war) html+=`<div style="margin:6px 0;padding:6px 9px;border-radius:8px;border:1px solid rgba(208,96,79,0.45);font-size:11px">정말 <b>${F[this._warAsk].name}</b>에 선전포고할까? <button class="cOpt" data-fwarok="${this._warAsk}" style="padding:1px 8px">⚔ 선전포고</button> <button class="cOpt" data-fwarno="1" style="padding:1px 8px">취소</button></div>`;
+    if(this._warAsk!=null && F[this._warAsk] && !s.war) html+=`<div style="margin:6px 0;padding:6px 9px;border-radius:8px;border:1px solid rgba(208,96,79,0.45);font-size:11px">정말 <b>${F[this._warAsk].name}</b>에 선전포고할까? <button class="cOpt" data-fwarok="${this._warAsk}" style="padding:1px 8px">⚔ 선전포고</button> <button class="cOpt" data-fwarok="${this._warAsk}" data-fwartot="1" style="padding:1px 8px" title="중간 휴전 없이 항복을 받을 때까지">🎯 항복까지</button> <button class="cOpt" data-fwarno="1" style="padding:1px 8px">취소</button></div>`;
     if(F.some(f=>f.real)) html+=`<div class="mut10" style="margin-top:4px">실제 이웃. 지금 국토에 땅으로 맞닿거나(⛰) 바다 건너 200km 안(🌊)인 나라, 그리고 동맹이거나 적대인 먼 강대국(🌐). 숫자는 우리 대비 국력</div>`;
     const thr=s._threat||0;
     if(thr>0.2) html+=`<div style="margin-top:7px;font-size:10.5px;color:var(--am)">⚠ 안보 위협 ${(thr*100).toFixed(0)} — 결집 효과로 여당 지지 상승 중</div>`;
-    host.innerHTML=html;
-    host.onchange=e=>{ const t=e.target; if(t.id==='dipA') this._dipA=+t.value; if(t.id==='dipB') this._dipB=+t.value; };
-    host.onclick=e=>{ const b=e.target.closest('[data-fwar],[data-fwarok],[data-fwarno],[data-occ],[data-mz],[data-peace],[data-dipctl],[data-drel],[data-dally],[data-dside],[data-dpeace],[data-dnwar],[data-dnpeace]'); if(!b) return;
+    this._setHTML(host, html);
+    host.onchange=e=>{ const t=e.target; if(t.blur) setTimeout(()=>t.blur(),0);   /* 46차: 고르고 나면 포커스를 풀어 다시 그리기가 이어지게 */ if(t.id==='dipA') this._dipA=+t.value; if(t.id==='dipB') this._dipB=+t.value;
+      if(t.dataset && t.dataset.occg){ (this._occPlan||(this._occPlan={}))[t.dataset.occg]=t.value; }
+      if(t.id==='occAll'){ this._occPlan={}; for(const g of s.occGroups()) this._occPlan[g.k]=t.value; this.renderForeign(); } };
+    host.onclick=e=>{ const b=e.target.closest('[data-fwar],[data-fwarok],[data-fwarno],[data-occ],[data-mz],[data-peace],[data-wtotal],[data-occm],[data-dipctl],[data-drel],[data-dally],[data-dside],[data-dpeace],[data-dnwar],[data-dnpeace]'); if(!b) return;
       if(b.dataset.dipctl){ this._dipCtl=!this._dipCtl; }
       else if(b.dataset.drel){ const [i,d]=b.dataset.drel.split(':'), f=s.foreign[+i]; if(f) s.dipSetRel(+i, f.rel+(+d)); }
       else if(b.dataset.dally){ const [i,v]=b.dataset.dally.split(':'); if(v==='auto') s.dipClearAlly(+i); else s.dipSetAlly(+i, v==='1'); this._newsDirty=true; }
@@ -33314,11 +33342,34 @@ Object.assign(UI, {
       else if(b.dataset.peace){ s.resolvePeace(b.dataset.peace); this._newsDirty=true; }
       else if(b.dataset.fwar!=null){ this._warAsk=+b.dataset.fwar; }
       else if(b.dataset.fwarno){ this._warAsk=null; }
-      else if(b.dataset.fwarok!=null){ s.declareWar(+b.dataset.fwarok); this._warAsk=null; this._newsDirty=true; }
-      else if(b.dataset.occ){ const g=($('#occGroup')||{}).value||'one', w=+(($('#occW')||{}).value||50)/100; s.resolveOccupation(b.dataset.occ,{group:g, w}); this._newsDirty=true; }
+      else if(b.dataset.fwarok!=null){ s.declareWar(+b.dataset.fwarok); if(b.dataset.fwartot && s.war) s.setWarTotal(true); this._warAsk=null; this._newsDirty=true; }
+      else if(b.dataset.wtotal!=null){ s.setWarTotal(b.dataset.wtotal==='1'); this._newsDirty=true; }
+      else if(b.dataset.occm){ const g=($('#occGroup')||{}).value||'one', w=+(($('#occW')||{}).value||50)/100; s.resolveOccupationMulti(this._occPlan||{}, {group:g, w, def:'annex'}); this._occPlan=null; this._newsDirty=true; }
+      else if(b.dataset.occ){ const g=($('#occGroup')||{}).value||'one', w=+(($('#occW')||{}).value||50)/100; s.resolveOccupationMulti({}, {group:g, w, def:b.dataset.occ}); this._occPlan=null; this._newsDirty=true; }
       else if(b.dataset.mz){ const [zi,ch]=b.dataset.mz.split(':'); s.milZoneAction(+zi, ch, {group:'one', w:0.5}); this._newsDirty=true; }
-      this._reshapeCheck(); this.renderForeign(); };
+      host._hold=false; this._reshapeCheck(); this.renderForeign(); };   /* 46차: 클릭이 끝났으니 바로 다시 그린다 */
   },
+  // 46차: 다시 그려도 단추가 눌리게 — 시뮬이 돌면 칸이 매 틱 새로 그려져, 누르는 사이(누름과 뗌 사이) 단추가 바뀌면
+  //   클릭이 사라졌다(전쟁 칸 ⚔, 수락, 버틴다 …). 누르고 있는 동안, 고르기 상자나 슬라이더를 만지는 동안은 다시 그리지 않고, 내용이 같으면 건너뛴다
+  _setHTML(host, html){
+    if(!host._holdBound){ host._holdBound=true;
+      host.addEventListener('pointerdown',()=>{ host._hold=true; });
+      const off=()=>{ if(host._hold) setTimeout(()=>{ host._hold=false; },0); };
+      window.addEventListener('pointerup',off); window.addEventListener('pointercancel',off); }
+    const a=document.activeElement;
+    if(host._hold || (a && host.contains(a) && /^(SELECT|INPUT|TEXTAREA)$/.test(a.tagName))) return false;
+    if(host._last===html) return false;
+    host.innerHTML=html; host._last=html; return true; },
+  // 45차: 점령지를 주마다 다르게 — 주(상위 구역)마다 고르고 '이대로 처리'
+  _occMultiHtml(){ const s=this.sim, G=s.occGroups(); if(G.length<2) return '';
+    const plan=this._occPlan||{}, L=Sim.OCC_LABEL, tot=G.reduce((a,g)=>a+g.pop,0)||1;
+    const sel=(k,v)=>`<select data-occg="${k}" style="font-size:10.5px">${Object.keys(L).map(c=>`<option value="${c}"${(v||'annex')===c? ' selected' : ''}>${L[c]}</option>`).join('')}</select>`;
+    const cnt={}; for(const g of G){ const c=plan[g.k]||'annex'; cnt[c]=(cnt[c]||0)+g.pop; }
+    return `<details style="margin-top:6px"${this._occOpen? ' open' : ''} ontoggle="UI._occOpen=this.open"><summary style="cursor:pointer;font-size:11px">주마다 따로 정하기 (${G.length}곳)</summary>
+      <div style="margin:5px 0">모두 <select id="occAll" style="font-size:10.5px"><option value="">고르기</option>${Object.keys(L).map(c=>`<option value="${c}">${L[c]}</option>`).join('')}</select></div>
+      <div style="max-height:220px;overflow:auto"><table style="width:100%;font-size:10.5px">${G.map(g=>`<tr><td>${g.name}</td><td class="mut10" style="text-align:right">${(g.pop/tot*100).toFixed(0)}%</td><td style="text-align:right">${sel(g.k, plan[g.k])}</td></tr>`).join('')}</table></div>
+      <div class="mut10" style="margin:4px 0">인구로: ${Object.entries(cnt).map(([c,p])=>`${L[c]} ${(p/tot*100).toFixed(0)}%`).join(', ')}. 같은 방식끼리 한 번에 처리한다(편입 단위와 차등 비율은 위 설정)</div>
+      <button class="cOpt" data-occm="1" style="padding:2px 10px">이대로 처리</button></details>`; },
   // 44차: 외교 직접 조종 — 나라마다 관계, 동맹, 우리 전쟁의 편
   _dipRow(f, i){ const s=this.sim, W=s.war, B=(on,attr,txt,tt)=>`<button class="cOpt${on? ' on' : ''}" ${attr} style="padding:0 6px;font-size:9.5px"${tt? ` title="${tt}"` : ''}>${txt}</button>`;
     const side= W && (W.friends||[]).includes(f.name)? 'us' : W && (W.enemies||[]).includes(f.name)? 'them' : 'none', isFoe= W && (W.base===f.base || W.name===f.name);
@@ -33380,7 +33431,7 @@ Object.assign(UI, {
         <button class="cOpt" data-occ="annexW" title="본토 편입 — 표의 무게를 낮춘다(아래 비율)">차등 투표 편입</button>
         <button class="cOpt" data-occ="annex0" title="본토 편입 — 참정권 없음(식민지형)">참정권 없이 편입</button></div>
       <div class="bldRow" style="margin:0"><span>편입 단위</span><select id="occGroup"><option value="one">하나로 묶기</option><option value="rg">그 나라 상위 지역으로</option><option value="prov">구역 그대로</option></select>
-        <span style="margin-left:8px">차등 비율</span><input type="range" id="occW" min="10" max="90" step="5" value="50" style="max-width:90px" oninput="this.nextElementSibling.textContent=(this.value/100).toFixed(2)+'표'"><span class="mut10">0.50표</span></div></div>`; }
+        <span style="margin-left:8px">차등 비율</span><input type="range" id="occW" min="10" max="90" step="5" value="50" style="max-width:90px" oninput="this.nextElementSibling.textContent=(this.value/100).toFixed(2)+'표'"><span class="mut10">0.50표</span></div>${this._occMultiHtml()}</div>`; }
     if(s.milZones && s.milZones.length) h+=`<div style="margin-bottom:8px;font-size:11px"><b>군관구</b>${s.milZones.map((Z,zi)=>`<div style="display:flex;gap:6px;align-items:center;margin-top:3px">
       <span>${Z.name} 점령지 ${Z.atoms.length}곳 · ${Math.floor((s.tick-Z.since)/12)}년째 · 저항 ${(Z.unrest*100).toFixed(0)}</span>
       <button class="cOpt" data-mz="${zi}:annex" style="padding:1px 6px;font-size:10px">편입</button><button class="cOpt" data-mz="${zi}:annexW" style="padding:1px 6px;font-size:10px">차등 편입</button><button class="cOpt" data-mz="${zi}:return" style="padding:1px 6px;font-size:10px">반환</button><button class="cOpt" data-mz="${zi}:puppet" style="padding:1px 6px;font-size:10px">괴뢰국</button></div>`).join('')}</div>`;
@@ -43393,7 +43444,7 @@ Object.assign(UI, {
     const T=H.T.slice().sort((a,b)=>pop[b.r]-pop[a.r]).slice(0,14);
     h+=`<details style="margin-top:6px"><summary class="mut10" style="cursor:pointer">영방 ${H.T.length}곳</summary><table style="width:100%;font-size:10.5px;margin-top:3px">`
       + T.map(t=>`<tr><td>${t.n}</td><td class="mut10">${Sim.HRE_KIND[t.k]||t.k}${t.sec? '(세속화)' : ''}</td><td>${t.ru.n}</td><td>${conf(t.ru.f)}</td><td style="font-family:var(--mono);text-align:right" title="새 신앙 몫">${((rs[t.r]||0)*100).toFixed(0)}%</td><td style="font-family:var(--mono);text-align:right" title="영방 자립">${t.au.toFixed(2)}</td></tr>`).join('') + `</table></details>`;
-    $('#hreBody').innerHTML=h;
+    this._setHTML($('#hreBody'), h);
   },
 });
 </script>
